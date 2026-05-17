@@ -110,6 +110,32 @@ case class PupilView(
 3. **Transparent** — resolvers don't need to know about batching, they just return `ZQuery`
 4. **Composable** — works with Caliban's schema derivation out of the box
 
+## Query Security
+
+The API is protected against abusive queries with three layers of defense:
+
+| Guard | Limit | Rejects |
+|-------|-------|---------|
+| Max Depth | 10 | Deeply nested queries |
+| Max Fields | 50 | Overly broad queries |
+| Cost Estimation | 500 | Expensive field combinations |
+
+### Cost Model
+
+| Field | Cost |
+|-------|------|
+| Scalar fields (`name`, `email`, etc.) | 1 |
+| Relations (`school`, `mentor`) | 5 |
+| Visits (ClickHouse query) | 10 |
+| Pupils list | 20 |
+
+Example rejection:
+```json
+{"errors": [{"message": "Query is too deep: 11 > 10"}]}
+{"errors": [{"message": "Query has too many fields: 51 > 50"}]}
+{"errors": [{"message": "Query costs too much: 520.0 > 500.0"}]}
+```
+
 ## Running
 
 Prerequisites: Docker running (for Kafka + ClickHouse containers)

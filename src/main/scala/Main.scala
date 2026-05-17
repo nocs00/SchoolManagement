@@ -1,4 +1,5 @@
 import api.GraphqlApi
+import config.AppConfig
 import db.{ClickHouseDb, Database}
 import messaging._
 import org.testcontainers.containers.KafkaContainer
@@ -18,6 +19,8 @@ object Main extends ZIOAppDefault {
         Try("lsof -ti:8080".!!.trim).toOption.filter(_.nonEmpty)
           .foreach(_.split("\n").foreach(pid => s"kill -9 $pid".!))
       }.ignore
+
+      appConfig <- ZIO.service[AppConfig]
 
       kafka <- ZIO.service[KafkaContainer]
       val kafkaBootstrap = kafka.getBootstrapServers.replaceAll(".*://", "")
@@ -79,7 +82,7 @@ object Main extends ZIOAppDefault {
       _ <- ZIO.logInfo("Spark visit aggregator started")
 
       routes <- ZIO.service[Routes[Any, Nothing]]
-      _ <- Server.serve(routes).provide(Server.defaultWithPort(8080))
+      _ <- Server.serve(routes).provide(Server.defaultWithPort(appConfig.server.port))
     } yield ()).provide(
       Database.transactorLayer,
       PupilRepoLive.layer,
@@ -94,6 +97,7 @@ object Main extends ZIOAppDefault {
       KafkaConsumerLayer.layer,
       GraphqlApi.visitHubLayer,
       GraphqlApi.routesLayer,
-      LifecycleStats.layer
+      LifecycleStats.layer,
+      AppConfig.layer
     )
 }

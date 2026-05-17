@@ -221,7 +221,7 @@ object GraphqlApi {
 
   private val h2Url = "jdbc:h2:mem:app;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
 
-  val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo & StatsRepo & Hub[VisitEvent], CalibanError.ValidationError, Routes[Any, Nothing]] =
+  val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo & StatsRepo & Hub[VisitEvent] & _root_.config.AppConfig, CalibanError.ValidationError, Routes[Any, Nothing]] =
     ZLayer {
       for {
         pupilRepo <- ZIO.service[PupilRepo]
@@ -230,9 +230,21 @@ object GraphqlApi {
         visitRepo <- ZIO.service[VisitRepo]
         statsRepo <- ZIO.service[StatsRepo]
         visitHub <- ZIO.service[Hub[VisitEvent]]
+        appConfig <- ZIO.service[_root_.config.AppConfig]
         pupilHub <- Hub.unbounded[PupilEvent]
         api = make(pupilRepo, schoolRepo, mentorRepo, visitRepo, statsRepo, pupilHub, visitHub)
-        interpreter <- api.withWrapper(caliban.wrappers.ApolloPersistedQueries.wrapper).interpreter
+        gqlConfig = appConfig.graphql
+        interpreter <- api
+          .withWrapper(caliban.wrappers.ApolloPersistedQueries.wrapper)
+          .withWrapper(caliban.wrappers.Wrappers.maxDepth(gqlConfig.maxDepth))
+          .withWrapper(caliban.wrappers.Wrappers.maxFields(gqlConfig.maxFields))
+          .withWrapper(caliban.wrappers.CostEstimation.maxCost(gqlConfig.maxCost) {
+            case f if f.name == "pupils" => gqlConfig.cost.pupilsList
+            case f if f.name == "visits" => gqlConfig.cost.visits
+            case f if f.name == "school" || f.name == "mentor" => gqlConfig.cost.relation
+            case _ => gqlConfig.cost.default
+          })
+          .interpreter
         graphiqlHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("graphiql.html").mkString).orDie
         dashboardHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("dashboard.html").mkString).orDie
       } yield QuickAdapter(interpreter).routes("/graphql", webSocketPath = Some("/ws")) ++
