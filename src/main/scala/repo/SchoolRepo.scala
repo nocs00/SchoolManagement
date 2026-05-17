@@ -7,6 +7,7 @@ import java.time.{LocalDate, LocalDateTime}
 
 trait SchoolRepo {
   def findById(id: Int): Task[Option[School]]
+  def findByIds(ids: List[Int]): Task[List[School]]
   def findAll: Task[List[School]]
   def create(name: String, email: String, code: String, createdAt: LocalDateTime): Task[School]
   def findCreatedAfter(after: LocalDateTime, limit: Int): Task[List[School]]

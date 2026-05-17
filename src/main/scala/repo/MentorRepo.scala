@@ -7,6 +7,7 @@ import java.time.{LocalDate, LocalDateTime}
 
 trait MentorRepo {
   def findById(id: Int): Task[Option[Mentor]]
+  def findByIds(ids: List[Int]): Task[List[Mentor]]
   def findAll: Task[List[Mentor]]
   def create(name: String, lastName: String, email: String, licenceNr: String, schoolId: Int, createdAt: LocalDateTime): Task[Mentor]
   def findCreatedAfter(after: LocalDateTime, limit: Int): Task[List[Mentor]]

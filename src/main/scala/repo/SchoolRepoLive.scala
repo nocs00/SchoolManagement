@@ -1,5 +1,6 @@
 package repo
 
+import cats.implicits._
 import doobie._
 import doobie.implicits._
 import doobie.implicits.javatimedrivernative._
@@ -14,6 +15,12 @@ class SchoolRepoLive(xa: Transactor[Task]) extends SchoolRepo {
   def findById(id: Int): Task[Option[School]] =
     sql"SELECT id, name, email, code FROM schools WHERE id = $id"
       .query[School].option.transact(xa)
+
+  def findByIds(ids: List[Int]): Task[List[School]] = {
+    import doobie.Fragments
+    val q = fr"SELECT id, name, email, code FROM schools WHERE" ++ Fragments.in(fr"id", ids.toNel.get)
+    q.query[School].to[List].transact(xa)
+  }
 
   def findAll: Task[List[School]] =
     sql"SELECT id, name, email, code FROM schools"

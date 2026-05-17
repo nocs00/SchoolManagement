@@ -1,5 +1,6 @@
 package repo
 
+import cats.implicits._
 import doobie._
 import doobie.implicits._
 import doobie.implicits.javatimedrivernative._
@@ -19,6 +20,12 @@ class MentorRepoLive(xa: Transactor[Task]) extends MentorRepo {
   def findById(id: Int): Task[Option[Mentor]] =
     sql"SELECT id, name, last_name, email, licence_nr, school_id FROM mentors WHERE id = $id"
       .query[MentorRow].option.transact(xa).map(_.map(toMentor))
+
+  def findByIds(ids: List[Int]): Task[List[Mentor]] = {
+    import doobie.Fragments
+    val q = fr"SELECT id, name, last_name, email, licence_nr, school_id FROM mentors WHERE" ++ Fragments.in(fr"id", ids.toNel.get)
+    q.query[MentorRow].to[List].transact(xa).map(_.map(toMentor))
+  }
 
   def findAll: Task[List[Mentor]] =
     sql"SELECT id, name, last_name, email, licence_nr, school_id FROM mentors"

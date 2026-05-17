@@ -44,8 +44,8 @@ object GraphqlApi {
     email: String,
     dateJoined: LocalDate,
     dateQuit: Option[LocalDateTime],
-    school: Task[School],
-    mentor: Task[Mentor],
+    school: zio.query.ZQuery[Any, CalibanError, School],
+    mentor: zio.query.ZQuery[Any, CalibanError, Mentor],
     visits: VisitsArgs => Task[List[VisitView]]
   )
 
@@ -96,6 +96,45 @@ object GraphqlApi {
     visitEvents: ZStream[Any, Nothing, VisitEvent]
   )
 
+  // --- DataSources for batching ---
+
+  case class GetSchool(id: Int) extends zio.query.Request[CalibanError, School]
+  case class GetMentor(id: Int) extends zio.query.Request[CalibanError, Mentor]
+
+  private def schoolDataSource(schoolRepo: SchoolRepo): zio.query.DataSource[Any, GetSchool] =
+    new zio.query.DataSource.Batched[Any, GetSchool] {
+      val identifier = "SchoolDataSource"
+      def run(requests: Chunk[GetSchool])(implicit trace: zio.Trace): ZIO[Any, Nothing, zio.query.CompletedRequestMap] = {
+        val ids = requests.toList.map(_.id)
+        schoolRepo.findByIds(ids).orDie.map { schools =>
+          val byId = schools.map(s => s.id -> s).toMap
+          requests.foldLeft(zio.query.CompletedRequestMap.empty) { (map, req) =>
+            byId.get(req.id) match {
+              case Some(s) => map.insert(req, Exit.succeed(s))
+              case None => map.insert(req, Exit.fail(CalibanError.ExecutionError(s"School ${req.id} not found")))
+            }
+          }
+        }
+      }
+    }
+
+  private def mentorDataSource(mentorRepo: MentorRepo): zio.query.DataSource[Any, GetMentor] =
+    new zio.query.DataSource.Batched[Any, GetMentor] {
+      val identifier = "MentorDataSource"
+      def run(requests: Chunk[GetMentor])(implicit trace: zio.Trace): ZIO[Any, Nothing, zio.query.CompletedRequestMap] = {
+        val ids = requests.toList.map(_.id)
+        mentorRepo.findByIds(ids).orDie.map { mentors =>
+          val byId = mentors.map(m => m.id -> m).toMap
+          requests.foldLeft(zio.query.CompletedRequestMap.empty) { (map, req) =>
+            byId.get(req.id) match {
+              case Some(m) => map.insert(req, Exit.succeed(m))
+              case None => map.insert(req, Exit.fail(CalibanError.ExecutionError(s"Mentor ${req.id} not found")))
+            }
+          }
+        }
+      }
+    }
+
   // --- Helpers ---
 
   def toVisitView(v: Visit): VisitView =
@@ -113,7 +152,7 @@ object GraphqlApi {
       }
     )
 
-  private def toView(p: Pupil, schoolRepo: SchoolRepo, mentorRepo: MentorRepo, visitRepo: VisitRepo): PupilView =
+  private def toView(p: Pupil, schoolDS: zio.query.DataSource[Any, GetSchool], mentorDS: zio.query.DataSource[Any, GetMentor], visitRepo: VisitRepo): PupilView =
     PupilView(
       id = p.id,
       name = p.name,
@@ -122,26 +161,26 @@ object GraphqlApi {
       email = p.email,
       dateJoined = p.dateJoined,
       dateQuit = p.dateQuit,
-      school = schoolRepo.findById(p.schoolId).map(_.get),
+      school = zio.query.ZQuery.fromRequest(GetSchool(p.schoolId))(schoolDS),
       mentor = p.mentorId match {
-        case Some(id) => mentorRepo.findById(id).flatMap {
-          case Some(m) => ZIO.succeed(m)
-          case None => ZIO.fail(CalibanError.ExecutionError(s"Warning: Mentor with id $id not found for pupil ${p.id}"))
-        }
-        case None => ZIO.fail(CalibanError.ExecutionError(s"Warning: No mentor assigned to pupil ${p.id} (${p.name} ${p.lastName})"))
+        case Some(id) => zio.query.ZQuery.fromRequest(GetMentor(id))(mentorDS)
+        case None => zio.query.ZQuery.fail(CalibanError.ExecutionError(s"Warning: No mentor assigned to pupil ${p.id} (${p.name} ${p.lastName})"))
       },
       visits = args => visitRepo.findByPupilId(p.id, args.last.getOrElse(3), args.offset.getOrElse(0)).map(_.map(toVisitView))
     )
 
   // --- API ---
 
-  def make(pupilRepo: PupilRepo, schoolRepo: SchoolRepo, mentorRepo: MentorRepo, visitRepo: VisitRepo, statsRepo: StatsRepo, pupilHub: Hub[PupilEvent], visitHub: Hub[VisitEvent]): GraphQL[Any] =
+  def make(pupilRepo: PupilRepo, schoolRepo: SchoolRepo, mentorRepo: MentorRepo, visitRepo: VisitRepo, statsRepo: StatsRepo, pupilHub: Hub[PupilEvent], visitHub: Hub[VisitEvent]): GraphQL[Any] = {
+    val schoolDS = schoolDataSource(schoolRepo)
+    val mentorDS = mentorDataSource(mentorRepo)
+
     graphQL(RootResolver(
       Queries(
         pupils = args => pupilRepo.findAll(args.filter, args.pagination.getOrElse(Pagination())).map { p =>
-          PaginatedPupilViews(p.data.map(toView(_, schoolRepo, mentorRepo, visitRepo)), p.total, p.hasMore)
+          PaginatedPupilViews(p.data.map(toView(_, schoolDS, mentorDS, visitRepo)), p.total, p.hasMore)
         },
-        pupil = args => pupilRepo.findById(args.id).map(_.map(toView(_, schoolRepo, mentorRepo, visitRepo))),
+        pupil = args => pupilRepo.findById(args.id).map(_.map(toView(_, schoolDS, mentorDS, visitRepo))),
         schools = schoolRepo.findAll,
         school = args => schoolRepo.findById(args.id),
         mentors = mentorRepo.findAll,
@@ -152,19 +191,19 @@ object GraphqlApi {
       Mutations(
         createPupil = args => for {
           pupil <- pupilRepo.create(args.name, args.lastName, args.email, args.schoolId, args.dateJoined, args.mentorId, java.time.LocalDateTime.now())
-          view = toView(pupil, schoolRepo, mentorRepo, visitRepo)
+          view = toView(pupil, schoolDS, mentorDS, visitRepo)
           _ <- pupilHub.publish(PupilEvent("CREATED", view))
         } yield view,
         updatePupil = args => for {
           pupil <- pupilRepo.update(args.id, args.name, args.lastName, args.email, args.schoolId, args.dateQuit, args.mentorId)
-          view = pupil.map(toView(_, schoolRepo, mentorRepo, visitRepo))
+          view = pupil.map(toView(_, schoolDS, mentorDS, visitRepo))
           _ <- ZIO.foreachDiscard(view)(v => pupilHub.publish(PupilEvent("UPDATED", v)))
         } yield view,
         deletePupil = args => for {
           existing <- pupilRepo.findById(args.id)
           deleted <- pupilRepo.delete(args.id)
           _ <- ZIO.foreachDiscard(existing.filter(_ => deleted))(p =>
-            pupilHub.publish(PupilEvent("DELETED", toView(p, schoolRepo, mentorRepo, visitRepo)))
+            pupilHub.publish(PupilEvent("DELETED", toView(p, schoolDS, mentorDS, visitRepo)))
           )
         } yield deleted,
         createSchool = args => schoolRepo.create(args.name, args.email, args.code, java.time.LocalDateTime.now()),
@@ -175,6 +214,7 @@ object GraphqlApi {
         visitEvents = ZStream.fromHub(visitHub)
       )
     ))
+  }
 
   val visitHubLayer: ZLayer[Any, Nothing, Hub[VisitEvent]] =
     ZLayer(Hub.unbounded[VisitEvent])
