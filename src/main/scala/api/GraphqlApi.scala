@@ -61,9 +61,6 @@ object GraphqlApi {
   case class MentorArgs(id: Int)
   case class CreateMentorArgs(name: String, lastName: String, email: String, licenceNr: String)
 
-  case class EnterArgs(pupilId: Int)
-  case class LeaveArgs(pupilId: Int)
-
   // --- Events ---
 
   case class PupilEvent(action: String, pupil: PupilView)
@@ -85,9 +82,7 @@ object GraphqlApi {
     updatePupil: UpdatePupilArgs => Task[Option[PupilView]],
     deletePupil: DeletePupilArgs => Task[Boolean],
     createSchool: CreateSchoolArgs => Task[School],
-    createMentor: CreateMentorArgs => Task[Mentor],
-    enter: EnterArgs => Task[VisitView],
-    leave: LeaveArgs => Task[VisitView]
+    createMentor: CreateMentorArgs => Task[Mentor]
   )
 
   case class Subscriptions(
@@ -97,7 +92,7 @@ object GraphqlApi {
 
   // --- Helpers ---
 
-  private def toVisitView(v: Visit): VisitView =
+  def toVisitView(v: Visit): VisitView =
     VisitView(
       id = v.id,
       date = v.date,
@@ -164,17 +159,7 @@ object GraphqlApi {
           )
         } yield deleted,
         createSchool = args => schoolRepo.create(args.name, args.email, args.code),
-        createMentor = args => mentorRepo.create(args.name, args.lastName, args.email, args.licenceNr),
-        enter = args => for {
-          visit <- visitRepo.enter(args.pupilId)
-          view = toVisitView(visit)
-          _ <- visitHub.publish(VisitEvent("ENTERED", view, args.pupilId))
-        } yield view,
-        leave = args => for {
-          visit <- visitRepo.leave(args.pupilId)
-          view = toVisitView(visit)
-          _ <- visitHub.publish(VisitEvent("LEFT", view, args.pupilId))
-        } yield view
+        createMentor = args => mentorRepo.create(args.name, args.lastName, args.email, args.licenceNr)
       ),
       Subscriptions(
         pupilEvents = ZStream.fromHub(pupilHub),
@@ -182,15 +167,18 @@ object GraphqlApi {
       )
     ))
 
-  val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo, CalibanError.ValidationError, Routes[Any, Nothing]] =
+  val visitHubLayer: ZLayer[Any, Nothing, Hub[VisitEvent]] =
+    ZLayer(Hub.unbounded[VisitEvent])
+
+  val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo & Hub[VisitEvent], CalibanError.ValidationError, Routes[Any, Nothing]] =
     ZLayer {
       for {
         pupilRepo <- ZIO.service[PupilRepo]
         schoolRepo <- ZIO.service[SchoolRepo]
         mentorRepo <- ZIO.service[MentorRepo]
         visitRepo <- ZIO.service[VisitRepo]
+        visitHub <- ZIO.service[Hub[VisitEvent]]
         pupilHub <- Hub.unbounded[PupilEvent]
-        visitHub <- Hub.unbounded[VisitEvent]
         api = make(pupilRepo, schoolRepo, mentorRepo, visitRepo, pupilHub, visitHub)
         interpreter <- api.interpreter
         graphiqlHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("graphiql.html").mkString).orDie
