@@ -4,7 +4,6 @@ import db.{ClickHouseDb, Database}
 import messaging._
 import org.testcontainers.containers.KafkaContainer
 import repo._
-import spark.VisitAggregator
 import zio._
 import zio.http._
 import zio.kafka.consumer.Consumer
@@ -74,12 +73,8 @@ object Main extends ZIOAppDefault {
         .fork
       _ <- ZIO.logInfo("Lifecycle producers started")
 
-      // Spark aggregator
-      _ <- VisitAggregator.run(kafkaBootstrap)
-        .tapError(e => ZIO.logError(s"Spark aggregator failed: ${e.getMessage}"))
-        .retry(Schedule.fixed(5.seconds))
-        .fork
-      _ <- ZIO.logInfo("Spark visit aggregator started")
+      // Log Kafka bootstrap for external Spark job
+      _ <- ZIO.logInfo(s"Kafka bootstrap: $kafkaBootstrap (use for spark-submit)")
 
       routes <- ZIO.service[Routes[Any, Nothing]]
       unauthorizedResponse = Response(status = Status.Unauthorized, body = Body.fromString("""{"error":"Unauthorized"}"""), headers = Headers(Header.ContentType(MediaType.application.json)))

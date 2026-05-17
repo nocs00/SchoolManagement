@@ -140,14 +140,56 @@ Example rejection:
 
 Prerequisites: Docker running (for Kafka + ClickHouse containers)
 
+### Main application
+
 ```bash
 sbt run
 ```
 
-Then open:
-- http://localhost:8080/dashboard — real-time dashboard
+On startup the app will:
+1. Start Kafka container (Testcontainers)
+2. Start ClickHouse container (Testcontainers)
+3. Start H2 in-memory DB with TCP server on port 9093
+4. Start dummy event producers
+5. Start Kafka consumers
+6. Start HTTP server on port 8080
+
+Look for this line in logs:
+```
+Kafka bootstrap: localhost:XXXXX (use for spark-submit)
+```
+
+### Spark aggregator (separate process)
+
+In a second terminal, using the Kafka bootstrap from the logs above:
+
+```bash
+./run-spark.sh localhost:XXXXX
+```
+
+Or manually:
+```bash
+sbt "runMain spark.VisitAggregator localhost:XXXXX jdbc:h2:tcp://localhost:9093/mem:app;MODE=PostgreSQL"
+```
+
+For production (cluster mode):
+```bash
+spark-submit \
+  --class spark.VisitAggregator \
+  --master yarn \
+  --deploy-mode cluster \
+  --packages org.apache.spark:spark-sql-kafka-0-10_2.13:3.5.4 \
+  target/scala-2.13/something_2.13-0.1.0-SNAPSHOT.jar \
+  kafka-broker:9092 \
+  jdbc:postgresql://db-host:5432/app
+```
+
+### Access
+
+- http://localhost:8080/dashboard — real-time dashboard (login: admin / admin123)
 - http://localhost:8080/graphiql — GraphQL playground
 - http://localhost:8080/schema — SDL schema
+- http://localhost:8080/health — component health check
 
 ## Features
 

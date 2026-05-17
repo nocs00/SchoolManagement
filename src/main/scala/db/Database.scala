@@ -8,13 +8,23 @@ import zio.interop.catz._
 
 object Database {
 
+  val h2Url = "jdbc:h2:mem:app;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
+
   val transactorLayer: ZLayer[Any, Throwable, Transactor[Task]] =
     ZLayer.scoped {
       for {
+        _ <- ZIO.acquireRelease(
+          ZIO.attempt {
+            val server = org.h2.tools.Server.createTcpServer("-tcpPort", "9093", "-tcpAllowOthers", "-ifNotExists")
+            server.start()
+            println(s"[H2] TCP server started on port ${server.getPort}")
+            server
+          }
+        )(server => ZIO.succeed(server.stop()))
         xa <- ZIO.succeed(
           Transactor.fromDriverManager[Task](
             driver = "org.h2.Driver",
-            url = "jdbc:h2:mem:app;MODE=PostgreSQL;DB_CLOSE_DELAY=-1",
+            url = h2Url,
             logHandler = None
           )
         )
