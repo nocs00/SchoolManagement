@@ -1,7 +1,7 @@
 package messaging
 
-import api.GraphqlApi.{VisitEvent, VisitView, toVisitView}
-import io.github.embeddedkafka.EmbeddedKafkaConfig
+import api.GraphqlApi.{VisitEvent, toVisitView}
+import org.testcontainers.kafka.KafkaContainer
 import repo.VisitRepo
 import zio._
 import zio.kafka.consumer._
@@ -29,12 +29,16 @@ object VisitConsumer {
         }
       }
       .runDrain
+      .tapError(e => ZIO.logError(s"Consumer error: ${e.getMessage}"))
 
-  val consumerLayer: ZLayer[EmbeddedKafkaConfig, Throwable, Consumer] =
-    ZLayer.scoped(
-      Consumer.make(
-        ConsumerSettings(List("localhost:9092"))
-          .withGroupId("visit-consumer")
-      )
-    )
+  val consumerLayer: ZLayer[KafkaContainer, Throwable, Consumer] =
+    ZLayer.scoped {
+      for {
+        kafka <- ZIO.service[KafkaContainer]
+        consumer <- Consumer.make(
+          ConsumerSettings(List(kafka.getBootstrapServers))
+            .withGroupId("visit-consumer")
+        )
+      } yield consumer
+    }
 }

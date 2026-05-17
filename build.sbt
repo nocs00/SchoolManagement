@@ -13,8 +13,8 @@ lazy val root = (project in file("."))
       "com.h2database" % "h2" % "2.2.224",
       "dev.zio" %% "zio-interop-cats" % "23.1.0.3",
       "dev.zio" %% "zio-kafka" % "2.9.0",
-      "io.github.embeddedkafka" %% "embedded-kafka" % "3.8.0",
-      "io.circe" %% "circe-parser" % "0.14.10"
-    ),
-    dependencyOverrides += "org.apache.kafka" % "kafka-clients" % "3.8.0"
+      "org.testcontainers" % "kafka" % "1.20.4",
+      "org.testcontainers" % "clickhouse" % "1.20.4",
+      "com.clickhouse" % "clickhouse-jdbc" % "0.6.5"
+    )
   )

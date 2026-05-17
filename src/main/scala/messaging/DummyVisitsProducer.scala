@@ -1,7 +1,7 @@
 package messaging
 
-import io.github.embeddedkafka.EmbeddedKafkaConfig
 import org.apache.kafka.clients.producer.ProducerRecord
+import org.testcontainers.kafka.KafkaContainer
 import zio._
 import zio.kafka.producer._
 import zio.kafka.serde._
@@ -10,10 +10,13 @@ object DummyVisitsProducer {
 
   val topic = "visits"
 
-  val producerLayer: ZLayer[EmbeddedKafkaConfig, Throwable, Producer] =
-    ZLayer.scoped(
-      Producer.make(ProducerSettings(List("localhost:9092")))
-    )
+  val producerLayer: ZLayer[KafkaContainer, Throwable, Producer] =
+    ZLayer.scoped {
+      for {
+        kafka <- ZIO.service[KafkaContainer]
+        producer <- Producer.make(ProducerSettings(List(kafka.getBootstrapServers)))
+      } yield producer
+    }
 
   def run: RIO[Producer, Unit] =
     (for {

@@ -59,21 +59,6 @@ object Database {
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, mentor_id) VALUES ('Bob', 'Johnson', 'bob@school.com', 1, '2023-09-01', 1)".update.run >>
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, mentor_id) VALUES ('Charlie', 'Brown', 'charlie@school.com', 2, '2024-01-15', 2)".update.run >>
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, date_quit, mentor_id) VALUES ('Diana', 'Prince', 'diana@school.com', 2, '2023-09-01', '2024-06-30', 2)".update.run >>
-      sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined) VALUES ('Eve', 'Adams', 'eve@school.com', 3, '2024-02-01')".update.run >>
-      // Visits table
-      sql"""CREATE TABLE IF NOT EXISTS visits (
-        id SERIAL PRIMARY KEY,
-        pupil_id INT NOT NULL REFERENCES pupils(id),
-        date DATE NOT NULL,
-        entered_at TIMESTAMP,
-        left_at TIMESTAMP
-      )""".update.run >>
-      // Seed visits
-      sql"INSERT INTO visits (pupil_id, date, entered_at, left_at) VALUES (1, '2024-12-01', '2024-12-01 08:30:00', '2024-12-01 15:00:00')".update.run >>
-      sql"INSERT INTO visits (pupil_id, date, entered_at, left_at) VALUES (1, '2024-12-02', '2024-12-02 08:15:00', '2024-12-02 14:45:00')".update.run >>
-      sql"INSERT INTO visits (pupil_id, date, entered_at, left_at) VALUES (1, '2024-12-03', '2024-12-03 08:45:00', NULL)".update.run >>
-      sql"INSERT INTO visits (pupil_id, date, entered_at, left_at) VALUES (2, '2024-12-01', '2024-12-01 09:00:00', '2024-12-01 15:30:00')".update.run >>
-      sql"INSERT INTO visits (pupil_id, date, entered_at) VALUES (2, '2024-12-02', '2024-12-02 08:00:00')".update.run >>
-      sql"INSERT INTO visits (pupil_id, date, left_at) VALUES (3, '2024-12-01', '2024-12-01 14:00:00')".update.run
+      sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined) VALUES ('Eve', 'Adams', 'eve@school.com', 3, '2024-02-01')".update.run
     ).transact(xa).void
 }
