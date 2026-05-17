@@ -3,7 +3,7 @@ package model
 import java.time.LocalDate
 
 case class School(id: Int, name: String, email: String, code: String)
-case class Mentor(id: Int, name: String, lastName: String, fullName: String, email: String, licenceNr: String)
+case class Mentor(id: Int, name: String, lastName: String, fullName: String, email: String, licenceNr: String, schoolId: Int)
 
 case class Pupil(
   id: Int,

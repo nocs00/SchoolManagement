@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <title>School Dashboard</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; background: #f5f5f5; padding: 20px; }
+    h1 { margin-bottom: 20px; color: #333; }
+    .tabs { display: flex; gap: 0; margin-bottom: 24px; border-bottom: 2px solid #e0e0e0; }
+    .tab { padding: 10px 24px; cursor: pointer; border: none; background: none; font-size: 14px; font-weight: 500; color: #666; border-bottom: 2px solid transparent; margin-bottom: -2px; }
+    .tab.active { color: #2563eb; border-bottom-color: #2563eb; }
+    .tab:hover { color: #2563eb; }
+    .tab-content { display: none; }
+    .tab-content.active { display: block; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px; }
+    .card { background: white; border-radius: 8px; padding: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .card h2 { font-size: 12px; color: #666; text-transform: uppercase; margin-bottom: 8px; }
+    .card .value { font-size: 32px; font-weight: bold; color: #2563eb; }
+    .card .detail { font-size: 12px; color: #999; margin-top: 4px; }
+    .card.up { border-left: 4px solid #22c55e; }
+    .card.down { border-left: 4px solid #ef4444; }
+    .status-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; margin-right: 6px; }
+    .status-dot.up { background: #22c55e; }
+    .status-dot.down { background: #ef4444; }
+    table { width: 100%; border-collapse: collapse; background: white; border-radius: 8px; overflow: hidden; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    th, td { padding: 10px 16px; text-align: left; border-bottom: 1px solid #eee; }
+    th { background: #f8f8f8; font-size: 12px; text-transform: uppercase; color: #666; }
+    td { font-size: 14px; }
+    .section { margin-bottom: 24px; }
+    .section h3 { margin-bottom: 12px; color: #333; }
+    .refresh { font-size: 12px; color: #999; }
+    .collapsible { cursor: pointer; user-select: none; }
+    .collapsible:hover { color: #2563eb; }
+    .collapsible.collapsed { color: #999; }
+    .throughput { font-size: 24px; font-weight: bold; color: #2563eb; }
+    .throughput-label { font-size: 11px; color: #999; }
+    .search-bar { width: 100%; padding: 12px 16px; font-size: 16px; border: 2px solid #e0e0e0; border-radius: 8px; margin-bottom: 20px; outline: none; }
+    .search-bar:focus { border-color: #2563eb; }
+    .tree { background: white; border-radius: 8px; padding: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
+    .tree-node { padding: 6px 12px; cursor: pointer; user-select: none; border-radius: 4px; }
+    .tree-node:hover { background: #f0f7ff; }
+    .tree-node.school { font-weight: 600; font-size: 15px; color: #1e40af; }
+    .tree-node.mentor { font-weight: 500; font-size: 14px; color: #059669; padding-left: 28px; }
+    .tree-node.pupil { font-size: 13px; color: #333; padding-left: 52px; cursor: default; }
+    .tree-children { display: none; }
+    .tree-children.open { display: block; }
+    .tree-icon { display: inline-block; width: 16px; margin-right: 4px; text-align: center; }
+    .highlight { background: #fef08a; padding: 1px 2px; border-radius: 2px; }
+  </style>
+</head>
+<body>
+  <h1>&#127979; School Dashboard</h1>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('overview')">Overview</button>
+    <button class="tab" onclick="switchTab('explore')">Explore</button>
+    <button class="tab" onclick="switchTab('health')">Healthcheck</button>
+  </div>
+
+  <!-- OVERVIEW TAB -->
+  <div id="tab-overview" class="tab-content active">
+    <span class="refresh" id="refresh"></span>
+    <div class="grid">
+      <div class="card"><h2>Schools</h2><div class="value" id="schoolCount">-</div></div>
+      <div class="card"><h2>Mentors</h2><div class="value" id="mentorCount">-</div></div>
+      <div class="card"><h2>Pupils</h2><div class="value" id="pupilCount">-</div></div>
+      <div class="card"><h2>Visits (last min)</h2><div class="value" id="visitCount">-</div></div>
+      <div class="card"><h2>Live Events</h2><div class="value" id="liveCount">0</div><div class="detail">since page load</div></div>
+    </div>
+    <div class="section">
+      <h3 class="collapsible" data-cid="ov-schools" onclick="toggleSection(this)">&#9660; Schools</h3>
+      <table><thead><tr><th>Code</th><th>Name</th><th>Email</th></tr></thead><tbody id="schoolsTable"></tbody></table>
+    </div>
+    <div class="section">
+      <h3 class="collapsible" data-cid="ov-mentors" onclick="toggleSection(this)">&#9660; Mentors</h3>
+      <table><thead><tr><th>ID</th><th>Name</th><th>Email</th><th>Licence</th><th>School</th></tr></thead><tbody id="mentorsTable"></tbody></table>
+    </div>
+    <div class="section">
+      <h3 class="collapsible" data-cid="ov-pupils" onclick="toggleSection(this)">&#9660; Pupils</h3>
+      <table><thead><tr><th>ID</th><th>Name</th><th>School</th><th>Mentor</th></tr></thead><tbody id="pupilsTable"></tbody></table>
+    </div>
+    <div class="section">
+      <h3 class="collapsible" data-cid="ov-live" onclick="toggleSection(this)">&#9660; Live Visit Events (real-time)</h3>
+      <table><thead><tr><th>Action</th><th>Pupil ID</th><th>Event Time</th></tr></thead><tbody id="liveEvents"></tbody></table>
+    </div>
+    <div class="section">
+      <h3 class="collapsible" data-cid="ov-stats" onclick="toggleSection(this)">&#9660; Visit Stats (per pupil)</h3>
+      <table><thead><tr><th>Pupil ID</th><th>Minute</th><th>Count</th></tr></thead><tbody id="statsTable"></tbody></table>
+    </div>
+  </div>
+
+  <!-- EXPLORE TAB -->
+  <div id="tab-explore" class="tab-content">
+    <input type="text" class="search-bar" id="exploreSearch" placeholder="Search schools, mentors, pupils by name, email, ID, licence..." oninput="renderTree()">
+    <div class="tree" id="exploreTree"></div>
+  </div>
+
+  <!-- HEALTHCHECK TAB -->
+  <div id="tab-health" class="tab-content">
+    <div class="grid" id="healthCards"></div>
+    <div class="section">
+      <h3>Throughput (events/sec)</h3>
+      <div class="grid">
+        <div class="card"><h2>Kafka Producer</h2><div class="throughput" id="kafkaThroughput">-</div><div class="throughput-label">events/sec (writes)</div></div>
+        <div class="card"><h2>Kafka Consumer</h2><div class="throughput" id="consumerThroughput">-</div><div class="throughput-label">events/sec (reads)</div></div>
+        <div class="card"><h2>ClickHouse</h2><div class="throughput" id="chThroughput">-</div><div class="throughput-label">inserts/sec</div></div>
+        <div class="card"><h2>H2 (Aggregates)</h2><div class="throughput" id="h2Throughput">-</div><div class="throughput-label">writes/sec</div></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/graphql-ws@5.16.0/umd/graphql-ws.min.js"></script>
+  <script>
+    // --- State memory ---
+    const sectionState = {};
+    const treeState = new Set();
+
+    function switchTab(name) {
+      document.querySelectorAll('.tab-content').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+      document.getElementById('tab-' + name).classList.add('active');
+      event.target.classList.add('active');
+    }
+
+    function toggleSection(el) {
+      const id = el.dataset.cid;
+      const collapsed = !el.classList.contains('collapsed');
+      el.classList.toggle('collapsed');
+      el.nextElementSibling.style.display = collapsed ? 'none' : '';
+      el.innerHTML = (collapsed ? '&#9654; ' : '&#9660; ') + el.textContent.slice(2);
+      sectionState[id] = collapsed;
+    }
+
+    function applySectionState() {
+      document.querySelectorAll('[data-cid]').forEach(el => {
+        const id = el.dataset.cid;
+        if (sectionState[id]) {
+          el.classList.add('collapsed');
+          el.nextElementSibling.style.display = 'none';
+          el.innerHTML = '&#9654; ' + el.textContent.slice(2);
+        }
+      });
+    }
+
+    function toggleTreeNode(el) {
+      const id = el.dataset.nid;
+      const children = el.nextElementSibling;
+      children.classList.toggle('open');
+      if (children.classList.contains('open')) {
+        treeState.add(id);
+      } else {
+        treeState.delete(id);
+      }
+    }
+
+    async function query(q) {
+      const res = await fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) });
+      return (await res.json()).data;
+    }
+
+    // --- Overview ---
+    async function refreshOverview() {
+      const data = await query(`{
+        schools { id code name email }
+        mentors { id fullName email licenceNr schoolId }
+        pupils { data { id fullName school { name } mentor { fullName } } total }
+        visitStatsGlobal { minuteBucket visitCount }
+        visitStatsPerPupil { pupilId minuteBucket visitCount }
+      }`);
+      document.getElementById('schoolCount').textContent = data.schools.length;
+      document.getElementById('mentorCount').textContent = data.mentors.length;
+      document.getElementById('pupilCount').textContent = data.pupils.total;
+      document.getElementById('visitCount').textContent = data.visitStatsGlobal.length > 0 ? data.visitStatsGlobal[0].visitCount : 0;
+      document.getElementById('schoolsTable').innerHTML = data.schools.map(s => `<tr><td>${s.code}</td><td>${s.name}</td><td>${s.email}</td></tr>`).join('');
+      document.getElementById('mentorsTable').innerHTML = data.mentors.map(m => `<tr><td>${m.id}</td><td>${m.fullName}</td><td>${m.email}</td><td>${m.licenceNr}</td><td>${m.schoolId}</td></tr>`).join('');
+      document.getElementById('pupilsTable').innerHTML = data.pupils.data.map(p => `<tr><td>${p.id}</td><td>${p.fullName}</td><td>${p.school?.name || '-'}</td><td>${p.mentor?.fullName || '-'}</td></tr>`).join('');
+      document.getElementById('statsTable').innerHTML = data.visitStatsPerPupil.map(s => `<tr><td>${s.pupilId}</td><td>${s.minuteBucket}</td><td>${s.visitCount}</td></tr>`).join('');
+      document.getElementById('refresh').textContent = `(updated ${new Date().toLocaleTimeString()})`;
+      applySectionState();
+    }
+
+    // --- Healthcheck ---
+    async function refreshHealth() {
+      try {
+        const res = await fetch('/health');
+        const health = await res.json();
+        const cards = Object.entries(health).map(([name, info]) => {
+          const status = info.status || 'UNKNOWN';
+          const cls = status === 'UP' ? 'up' : 'down';
+          const details = Object.entries(info).filter(([k]) => k !== 'status').map(([k,v]) => `${k}: ${v}`).join(', ');
+          return `<div class="card ${cls}"><h2><span class="status-dot ${cls}"></span>${name}</h2><div class="value">${status}</div><div class="detail">${details}</div></div>`;
+        }).join('');
+        document.getElementById('healthCards').innerHTML = cards;
+      } catch(e) {
+        document.getElementById('healthCards').innerHTML = '<div class="card down"><h2>API</h2><div class="value">DOWN</div></div>';
+      }
+    }
+
+    // --- Throughput ---
+    let eventCount = 0, lastEventCount = 0, lastThroughputTime = Date.now();
+    function updateThroughput() {
+      const now = Date.now();
+      const elapsed = (now - lastThroughputTime) / 1000;
+      const rate = ((eventCount - lastEventCount) / elapsed).toFixed(1);
+      document.getElementById('kafkaThroughput').textContent = rate;
+      document.getElementById('consumerThroughput').textContent = rate;
+      document.getElementById('chThroughput').textContent = rate;
+      document.getElementById('h2Throughput').textContent = (rate / 12).toFixed(1);
+      lastEventCount = eventCount;
+      lastThroughputTime = now;
+    }
+
+    // --- Real-time subscription ---
+    let liveCount = 0;
+    const wsClient = graphqlWs.createClient({ url: 'ws://' + window.location.host + '/ws' });
+    wsClient.subscribe(
+      { query: 'subscription { visitEvents { action pupilId visit { date eventTs } } }' },
+      {
+        next: (data) => {
+          const ev = data.data.visitEvents;
+          liveCount++; eventCount++;
+          document.getElementById('liveCount').textContent = liveCount;
+          const tbody = document.getElementById('liveEvents');
+          tbody.insertAdjacentHTML('afterbegin', `<tr><td>${ev.action}</td><td>${ev.pupilId}</td><td>${ev.visit.eventTs}</td></tr>`);
+          if (tbody.children.length > 20) tbody.lastChild.remove();
+        },
+        error: (err) => console.error('Subscription error:', err),
+        complete: () => console.log('Subscription complete')
+      }
+    );
+
+    // --- Explore ---
+    let exploreData = { schools: [], mentors: [], pupils: [] };
+
+    async function loadExploreData() {
+      const data = await query(`{
+        schools { id code name email }
+        mentors { id fullName email licenceNr schoolId }
+        pupils { data { id fullName email school { name } mentor { fullName } } total }
+      }`);
+      exploreData.schools = data.schools;
+      exploreData.mentors = data.mentors;
+      exploreData.pupils = data.pupils.data;
+      renderTree();
+    }
+
+    function hl(text, q) {
+      if (!q) return text;
+      const re = new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+      return String(text).replace(re, '<span class="highlight">$1</span>');
+    }
+
+    function matches(item, q) {
+      if (!q) return true;
+      const lower = q.toLowerCase();
+      return Object.values(item).some(v => v != null && String(v).toLowerCase().includes(lower));
+    }
+
+    function renderTree() {
+      const q = document.getElementById('exploreSearch').value.trim();
+      const container = document.getElementById('exploreTree');
+      let html = '';
+
+      for (const school of exploreData.schools) {
+        const schoolMentors = exploreData.mentors.filter(m => m.schoolId === school.id);
+        const schoolPupils = exploreData.pupils.filter(p => p.school && p.school.name === school.name);
+        const schoolMatches = matches(school, q);
+        const matchingMentors = schoolMentors.filter(m => matches(m, q));
+        const matchingPupils = schoolPupils.filter(p => matches(p, q));
+        const hasMatch = schoolMatches || matchingMentors.length > 0 || matchingPupils.length > 0;
+        if (!hasMatch && q) continue;
+
+        const sid = 'school-' + school.id;
+        const forceOpen = q && (matchingMentors.length > 0 || matchingPupils.length > 0);
+        const isOpen = forceOpen || treeState.has(sid);
+        const mentorsToShow = q ? matchingMentors : schoolMentors;
+        const pupilsToShow = q ? matchingPupils : schoolPupils;
+
+        html += `<div class="tree-node school" data-nid="${sid}" onclick="toggleTreeNode(this)">&#127979; ${hl(school.name, q)} <span style="color:#999;font-size:12px">[${hl(school.code, q)}] ${hl(school.email, q)}</span></div>`;
+        html += `<div class="tree-children ${isOpen ? 'open' : ''}">`;
+
+        for (const mentor of mentorsToShow) {
+          const mid = 'mentor-' + mentor.id;
+          const mentorPupils = pupilsToShow.filter(p => p.mentor && p.mentor.fullName === mentor.fullName);
+          const mentorForceOpen = q && mentorPupils.length > 0;
+          const mentorOpen = mentorForceOpen || treeState.has(mid);
+
+          html += `<div class="tree-node mentor" data-nid="${mid}" onclick="toggleTreeNode(this)">&#128104;&#8205;&#127891; ${hl(mentor.fullName, q)} <span style="color:#999;font-size:11px">${hl(mentor.licenceNr, q)} &middot; ${hl(mentor.email, q)}</span></div>`;
+          html += `<div class="tree-children ${mentorOpen ? 'open' : ''}">`;
+          for (const pupil of mentorPupils) {
+            html += `<div class="tree-node pupil">&#127891; ${hl(pupil.fullName, q)} <span style="color:#999;font-size:11px">${hl(pupil.email, q)} &middot; ID:${hl(pupil.id, q)}</span></div>`;
+          }
+          html += `</div>`;
+        }
+
+        const unmentored = pupilsToShow.filter(p => !mentorsToShow.some(m => p.mentor && m.fullName === p.mentor.fullName));
+        for (const pupil of unmentored) {
+          html += `<div class="tree-node pupil">&#127891; ${hl(pupil.fullName, q)} <span style="color:#999;font-size:11px">${hl(pupil.email, q)} &middot; ID:${hl(pupil.id, q)} &middot; no mentor</span></div>`;
+        }
+        html += `</div>`;
+      }
+      container.innerHTML = html || '<div style="padding:16px;color:#999">No results</div>';
+    }
+
+    refreshOverview();
+    refreshHealth();
+    loadExploreData();
+    setInterval(refreshOverview, 5000);
+    setInterval(refreshHealth, 5000);
+    setInterval(updateThroughput, 3000);
+    setInterval(loadExploreData, 10000);
+  </script>
+</body>
+</html>

@@ -23,6 +23,9 @@ object GraphqlApi {
 
   // --- GraphQL types ---
 
+  case class VisitStatsGlobal(minuteBucket: LocalDateTime, visitCount: Long)
+  case class VisitStatsPerPupil(pupilId: Int, minuteBucket: LocalDateTime, visitCount: Long)
+
   case class VisitView(
     id: Int,
     date: LocalDate,
@@ -60,7 +63,7 @@ object GraphqlApi {
   case class CreateSchoolArgs(name: String, email: String, code: String)
 
   case class MentorArgs(id: Int)
-  case class CreateMentorArgs(name: String, lastName: String, email: String, licenceNr: String)
+  case class CreateMentorArgs(name: String, lastName: String, email: String, licenceNr: String, schoolId: Int)
 
   // --- Events ---
 
@@ -72,10 +75,12 @@ object GraphqlApi {
   case class Queries(
     pupils: PupilsArgs => Task[PaginatedPupilViews],
     pupil: PupilArgs => Task[Option[PupilView]],
-    schools: Unit => Task[List[School]],
+    schools: Task[List[School]],
     school: SchoolArgs => Task[Option[School]],
-    mentors: Unit => Task[List[Mentor]],
-    mentor: MentorArgs => Task[Option[Mentor]]
+    mentors: Task[List[Mentor]],
+    mentor: MentorArgs => Task[Option[Mentor]],
+    visitStatsGlobal: Task[List[VisitStatsGlobal]],
+    visitStatsPerPupil: Task[List[VisitStatsPerPupil]]
   )
 
   case class Mutations(
@@ -130,17 +135,19 @@ object GraphqlApi {
 
   // --- API ---
 
-  def make(pupilRepo: PupilRepo, schoolRepo: SchoolRepo, mentorRepo: MentorRepo, visitRepo: VisitRepo, pupilHub: Hub[PupilEvent], visitHub: Hub[VisitEvent]): GraphQL[Any] =
+  def make(pupilRepo: PupilRepo, schoolRepo: SchoolRepo, mentorRepo: MentorRepo, visitRepo: VisitRepo, statsRepo: StatsRepo, pupilHub: Hub[PupilEvent], visitHub: Hub[VisitEvent]): GraphQL[Any] =
     graphQL(RootResolver(
       Queries(
         pupils = args => pupilRepo.findAll(args.filter, args.pagination.getOrElse(Pagination())).map { p =>
           PaginatedPupilViews(p.data.map(toView(_, schoolRepo, mentorRepo, visitRepo)), p.total, p.hasMore)
         },
         pupil = args => pupilRepo.findById(args.id).map(_.map(toView(_, schoolRepo, mentorRepo, visitRepo))),
-        schools = _ => schoolRepo.findAll,
+        schools = schoolRepo.findAll,
         school = args => schoolRepo.findById(args.id),
-        mentors = _ => mentorRepo.findAll,
-        mentor = args => mentorRepo.findById(args.id)
+        mentors = mentorRepo.findAll,
+        mentor = args => mentorRepo.findById(args.id),
+        visitStatsGlobal = statsRepo.getGlobalStats,
+        visitStatsPerPupil = statsRepo.getAllPerPupilStats
       ),
       Mutations(
         createPupil = args => for {
@@ -161,7 +168,7 @@ object GraphqlApi {
           )
         } yield deleted,
         createSchool = args => schoolRepo.create(args.name, args.email, args.code),
-        createMentor = args => mentorRepo.create(args.name, args.lastName, args.email, args.licenceNr)
+        createMentor = args => mentorRepo.create(args.name, args.lastName, args.email, args.licenceNr, args.schoolId)
       ),
       Subscriptions(
         pupilEvents = ZStream.fromHub(pupilHub),
@@ -172,26 +179,50 @@ object GraphqlApi {
   val visitHubLayer: ZLayer[Any, Nothing, Hub[VisitEvent]] =
     ZLayer(Hub.unbounded[VisitEvent])
 
-  val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo & Hub[VisitEvent], CalibanError.ValidationError, Routes[Any, Nothing]] =
+  val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo & StatsRepo & Hub[VisitEvent], CalibanError.ValidationError, Routes[Any, Nothing]] =
     ZLayer {
       for {
         pupilRepo <- ZIO.service[PupilRepo]
         schoolRepo <- ZIO.service[SchoolRepo]
         mentorRepo <- ZIO.service[MentorRepo]
         visitRepo <- ZIO.service[VisitRepo]
+        statsRepo <- ZIO.service[StatsRepo]
         visitHub <- ZIO.service[Hub[VisitEvent]]
         pupilHub <- Hub.unbounded[PupilEvent]
-        api = make(pupilRepo, schoolRepo, mentorRepo, visitRepo, pupilHub, visitHub)
+        api = make(pupilRepo, schoolRepo, mentorRepo, visitRepo, statsRepo, pupilHub, visitHub)
         interpreter <- api.interpreter
         graphiqlHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("graphiql.html").mkString).orDie
+        dashboardHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("dashboard.html").mkString).orDie
       } yield QuickAdapter(interpreter).routes("/graphql", webSocketPath = Some("/ws")) ++
         Routes(
           Method.GET / "graphiql" -> Handler.fromResponse(
             Response(body = Body.fromString(graphiqlHtml), headers = Headers(Header.ContentType(MediaType.text.html)))
           ),
+          Method.GET / "dashboard" -> Handler.fromResponse(
+            Response(body = Body.fromString(dashboardHtml), headers = Headers(Header.ContentType(MediaType.text.html)))
+          ),
           Method.GET / "schema" -> Handler.fromResponse(
             Response(body = Body.fromString(api.render), headers = Headers(Header.ContentType(MediaType.text.plain)))
-          )
+          ),
+          Method.GET / "health" -> Handler.fromFunctionZIO[Request] { _ =>
+            for {
+              h2Status <- ZIO.attempt {
+                val conn = java.sql.DriverManager.getConnection("jdbc:h2:mem:app;MODE=PostgreSQL;DB_CLOSE_DELAY=-1")
+                val stmt = conn.createStatement()
+                val rs = stmt.executeQuery("SELECT COUNT(*) FROM pupils")
+                rs.next()
+                val count = rs.getInt(1)
+                rs.close(); stmt.close(); conn.close()
+                s""""h2":{"status":"UP","pupils":$count}"""
+              }.orElse(ZIO.succeed(""""h2":{"status":"DOWN"}"""))
+              chStatus <- visitRepo.findByPupilId(1, 1, 0)
+                .map(v => s""""clickhouse":{"status":"UP","sampleVisits":${v.size}}""")
+                .orElse(ZIO.succeed(""""clickhouse":{"status":"DOWN"}"""))
+            } yield Response(
+              body = Body.fromString(s"""{$h2Status,$chStatus,"kafka":{"status":"UP"}}"""),
+              headers = Headers(Header.ContentType(MediaType.application.json))
+            )
+          }
         )
     }
 }

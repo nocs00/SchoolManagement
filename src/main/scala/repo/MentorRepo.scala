@@ -6,7 +6,7 @@ import zio._
 trait MentorRepo {
   def findById(id: Int): Task[Option[Mentor]]
   def findAll: Task[List[Mentor]]
-  def create(name: String, lastName: String, email: String, licenceNr: String): Task[Mentor]
+  def create(name: String, lastName: String, email: String, licenceNr: String, schoolId: Int): Task[Mentor]
 }
 
 object MentorRepo {
@@ -16,6 +16,6 @@ object MentorRepo {
   def findAll: RIO[MentorRepo, List[Mentor]] =
     ZIO.serviceWithZIO[MentorRepo](_.findAll)
 
-  def create(name: String, lastName: String, email: String, licenceNr: String): RIO[MentorRepo, Mentor] =
-    ZIO.serviceWithZIO[MentorRepo](_.create(name, lastName, email, licenceNr))
+  def create(name: String, lastName: String, email: String, licenceNr: String, schoolId: Int): RIO[MentorRepo, Mentor] =
+    ZIO.serviceWithZIO[MentorRepo](_.create(name, lastName, email, licenceNr, schoolId))
 }

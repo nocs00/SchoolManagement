@@ -35,7 +35,8 @@ object Database {
         name VARCHAR NOT NULL,
         last_name VARCHAR NOT NULL,
         email VARCHAR NOT NULL,
-        licence_nr VARCHAR NOT NULL
+        licence_nr VARCHAR NOT NULL,
+        school_id INT NOT NULL REFERENCES schools(id)
       )""".update.run >>
       sql"""CREATE TABLE IF NOT EXISTS pupils (
         id SERIAL PRIMARY KEY,
@@ -52,13 +53,23 @@ object Database {
       sql"INSERT INTO schools (name, email, code) VALUES ('Shelbyville Academy', 'contact@shelbyville.edu', 'SHE-002')".update.run >>
       sql"INSERT INTO schools (name, email, code) VALUES ('Capital City School', 'admin@capitalcity.edu', 'CAP-003')".update.run >>
       // Seed mentors
-      sql"INSERT INTO mentors (name, last_name, email, licence_nr) VALUES ('John', 'Doe', 'john.doe@mentors.com', 'LIC-2024-001')".update.run >>
-      sql"INSERT INTO mentors (name, last_name, email, licence_nr) VALUES ('Jane', 'Williams', 'jane.williams@mentors.com', 'LIC-2024-002')".update.run >>
+      sql"INSERT INTO mentors (name, last_name, email, licence_nr, school_id) VALUES ('John', 'Doe', 'john.doe@mentors.com', 'LIC-2024-001', 1)".update.run >>
+      sql"INSERT INTO mentors (name, last_name, email, licence_nr, school_id) VALUES ('Jane', 'Williams', 'jane.williams@mentors.com', 'LIC-2024-002', 2)".update.run >>
       // Seed pupils
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, mentor_id) VALUES ('Alice', 'Smith', 'alice@school.com', 1, '2023-09-01', 1)".update.run >>
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, mentor_id) VALUES ('Bob', 'Johnson', 'bob@school.com', 1, '2023-09-01', 1)".update.run >>
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, mentor_id) VALUES ('Charlie', 'Brown', 'charlie@school.com', 2, '2024-01-15', 2)".update.run >>
       sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined, date_quit, mentor_id) VALUES ('Diana', 'Prince', 'diana@school.com', 2, '2023-09-01', '2024-06-30', 2)".update.run >>
-      sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined) VALUES ('Eve', 'Adams', 'eve@school.com', 3, '2024-02-01')".update.run
+      sql"INSERT INTO pupils (name, last_name, email, school_id, date_joined) VALUES ('Eve', 'Adams', 'eve@school.com', 3, '2024-02-01')".update.run >>
+      // Aggregation tables for Spark (partitioned by minute_bucket)
+      sql"""CREATE TABLE IF NOT EXISTS visit_stats_global (
+        minute_bucket TIMESTAMP NOT NULL,
+        visit_count BIGINT NOT NULL
+      )""".update.run >>
+      sql"""CREATE TABLE IF NOT EXISTS visit_stats_per_pupil (
+        pupil_id INT NOT NULL,
+        minute_bucket TIMESTAMP NOT NULL,
+        visit_count BIGINT NOT NULL
+      )""".update.run
     ).transact(xa).void
 }

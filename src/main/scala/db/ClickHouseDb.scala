@@ -33,7 +33,7 @@ object ClickHouseDb {
         conn <- ZIO.acquireRelease(
           ZIO.attempt {
             val conn = java.sql.DriverManager.getConnection(
-              container.getJdbcUrl,
+              container.getJdbcUrl + "?http_connection_provider=HTTP_URL_CONNECTION",
               container.getUsername,
               container.getPassword
             )
