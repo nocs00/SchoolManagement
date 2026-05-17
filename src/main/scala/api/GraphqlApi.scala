@@ -232,7 +232,7 @@ object GraphqlApi {
         visitHub <- ZIO.service[Hub[VisitEvent]]
         pupilHub <- Hub.unbounded[PupilEvent]
         api = make(pupilRepo, schoolRepo, mentorRepo, visitRepo, statsRepo, pupilHub, visitHub)
-        interpreter <- api.interpreter
+        interpreter <- api.withWrapper(caliban.wrappers.ApolloPersistedQueries.wrapper).interpreter
         graphiqlHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("graphiql.html").mkString).orDie
         dashboardHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("dashboard.html").mkString).orDie
       } yield QuickAdapter(interpreter).routes("/graphql", webSocketPath = Some("/ws")) ++

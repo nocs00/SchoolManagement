@@ -212,9 +212,35 @@
       }
     }
 
+    // --- Apollo Persisted Queries ---
+    const apqCache = new Map(); // query text -> hash
+
+    async function sha256(message) {
+      const msgBuffer = new TextEncoder().encode(message);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', msgBuffer);
+      return Array.from(new Uint8Array(hashBuffer)).map(b => b.toString(16).padStart(2, '0')).join('');
+    }
+
     async function query(q) {
-      const res = await fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query: q }) });
-      return (await res.json()).data;
+      let hash = apqCache.get(q);
+      if (!hash) {
+        hash = await sha256(q);
+        apqCache.set(q, hash);
+      }
+
+      // Try hash-only first
+      const hashBody = JSON.stringify({ extensions: { persistedQuery: { version: 1, sha256Hash: hash } } });
+      const res1 = await fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: hashBody });
+      const json1 = await res1.json();
+
+      if (!json1.errors || !json1.errors.some(e => e.message === 'PersistedQueryNotFound')) {
+        return json1.data;
+      }
+
+      // Not cached yet — send hash + query to register
+      const fullBody = JSON.stringify({ query: q, extensions: { persistedQuery: { version: 1, sha256Hash: hash } } });
+      const res2 = await fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: fullBody });
+      return (await res2.json()).data;
     }
 
     // --- Overview ---

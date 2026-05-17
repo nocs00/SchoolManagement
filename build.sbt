@@ -34,7 +34,11 @@ lazy val root = (project in file("."))
       "org.testcontainers" % "clickhouse" % "1.20.4",
       "com.clickhouse" % "clickhouse-jdbc" % "0.6.5" classifier "http" exclude("org.apache.httpcomponents.client5", "httpclient5") exclude("org.apache.httpcomponents.core5", "httpcore5"),
       "org.apache.spark" %% "spark-sql" % "3.5.4" exclude("org.slf4j", "slf4j-log4j12"),
-      "org.apache.spark" %% "spark-sql-kafka-0-10" % "3.5.4"
+      "org.apache.spark" %% "spark-sql-kafka-0-10" % "3.5.4",
+      // Test
+      "dev.zio" %% "zio-test" % "2.1.12" % Test,
+      "dev.zio" %% "zio-test-sbt" % "2.1.12" % Test
     ),
+    testFrameworks += new TestFramework("zio.test.sbt.ZTestFramework"),
     libraryDependencySchemes += "com.github.luben" % "zstd-jni" % VersionScheme.Always
   )

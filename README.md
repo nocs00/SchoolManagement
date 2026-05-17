@@ -126,6 +126,7 @@ Then open:
 ## Features
 
 - **GraphQL API** with queries, mutations, subscriptions
+- **Apollo Persisted Queries** — hash-based query caching for bandwidth savings and security
 - **Real-time dashboard** with WebSocket-powered live events
 - **Explore tab** with searchable tree (School → Mentor → Pupil)
 - **Healthcheck tab** with component status and throughput metrics
@@ -133,3 +134,66 @@ Then open:
 - **Visit events** stored in ClickHouse for high-volume time-series
 - **Dummy producers** generating realistic event streams
 - **Graceful shutdown** with container cleanup on crash
+
+## Apollo Persisted Queries
+
+The server supports the [Apollo Persisted Queries](https://www.apollographql.com/docs/apollo-server/performance/apq/) protocol, which reduces bandwidth by allowing clients to send a SHA-256 hash instead of the full query text.
+
+### How it works
+
+```
+┌────────┐                          ┌────────┐
+│ Client │                          │ Server │
+└───┬────┘                          └───┬────┘
+    │  POST {hash: "abc123"}            │
+    │──────────────────────────────────▶│
+    │  {error: "PersistedQueryNotFound"} │
+    │◀──────────────────────────────────│
+    │                                   │
+    │  POST {query: "...", hash: "abc123"}
+    │──────────────────────────────────▶│  ← caches query
+    │  {data: {...}}                    │
+    │◀──────────────────────────────────│
+    │                                   │
+    │  POST {hash: "abc123"}            │  ← subsequent requests
+    │──────────────────────────────────▶│  ← uses cache, no parsing
+    │  {data: {...}}                    │
+    │◀──────────────────────────────────│
+```
+
+### Benefits
+
+1. **Reduced bandwidth** — send 64-byte hash instead of multi-KB query
+2. **Security** — can whitelist known hashes in production
+3. **Faster execution** — cached queries skip parsing and validation
+4. **CDN-friendly** — hash-based GET requests can be edge-cached
+
+### Testing with curl
+
+```bash
+# Generate hash
+HASH=$(echo -n '{ schools { id name } }' | shasum -a 256 | cut -d' ' -f1)
+
+# Step 1: Hash only → PersistedQueryNotFound
+curl -X POST http://localhost:8080/graphql \
+  -H 'Content-Type: application/json' \
+  -d "{\"extensions\":{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"$HASH\"}}}"
+
+# Step 2: Hash + query → executes and caches
+curl -X POST http://localhost:8080/graphql \
+  -H 'Content-Type: application/json' \
+  -d "{\"query\":\"{ schools { id name } }\",\"extensions\":{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"$HASH\"}}}"
+
+# Step 3: Hash only → executes from cache!
+curl -X POST http://localhost:8080/graphql \
+  -H 'Content-Type: application/json' \
+  -d "{\"extensions\":{\"persistedQuery\":{\"version\":1,\"sha256Hash\":\"$HASH\"}}}"
+```
+
+### In GraphiQL
+
+GraphiQL doesn't natively support APQ, but you can test via the Network tab:
+1. Run any query in GraphiQL
+2. Copy the query text
+3. Generate SHA-256: `echo -n '<query>' | shasum -a 256`
+4. Use the hash in subsequent requests via curl or the requests.http file

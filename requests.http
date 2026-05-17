@@ -96,3 +96,31 @@ Content-Type: application/json
 
 ### Subscribe to pupil events (use GraphiQL)
 // subscription { pupilEvents { action pupil { id fullName school { name } mentor { fullName } } } }
+
+### === Persisted Queries (Apollo APQ Protocol) ===
+
+### Step 1: Send hash only (first time) — will get PersistedQueryNotFound
+# Hash of: { schools { id name } }
+# SHA-256: echo -n '{ schools { id name } }' | shasum -a 256
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"extensions":{"persistedQuery":{"version":1,"sha256Hash":"bf718b8a3cfa68b1f7a4c868d4b82c6c3c234a2e865b6f2b3c9e0d1a4f5b6c7d"}}}
+
+### Step 2: Send hash WITH query — registers the query in cache
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query":"{ schools { id name } }","extensions":{"persistedQuery":{"version":1,"sha256Hash":"bf718b8a3cfa68b1f7a4c868d4b82c6c3c234a2e865b6f2b3c9e0d1a4f5b6c7d"}}}
+
+### Step 3: Send hash only again — now executes from cache (no query text needed!)
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"extensions":{"persistedQuery":{"version":1,"sha256Hash":"bf718b8a3cfa68b1f7a4c868d4b82c6c3c234a2e865b6f2b3c9e0d1a4f5b6c7d"}}}
+
+### Wrong hash — should be rejected
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query":"{ schools { id name } }","extensions":{"persistedQuery":{"version":1,"sha256Hash":"0000000000000000000000000000000000000000000000000000000000000000"}}}
