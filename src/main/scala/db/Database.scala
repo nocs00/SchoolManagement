@@ -28,7 +28,9 @@ object Database {
         id SERIAL PRIMARY KEY,
         name VARCHAR NOT NULL,
         email VARCHAR NOT NULL,
-        code VARCHAR NOT NULL
+        code VARCHAR NOT NULL,
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        date_closed TIMESTAMP
       )""".update.run >>
       sql"""CREATE TABLE IF NOT EXISTS mentors (
         id SERIAL PRIMARY KEY,
@@ -36,7 +38,9 @@ object Database {
         last_name VARCHAR NOT NULL,
         email VARCHAR NOT NULL,
         licence_nr VARCHAR NOT NULL,
-        school_id INT NOT NULL REFERENCES schools(id)
+        school_id INT NOT NULL REFERENCES schools(id),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+        date_quit TIMESTAMP
       )""".update.run >>
       sql"""CREATE TABLE IF NOT EXISTS pupils (
         id SERIAL PRIMARY KEY,
@@ -45,8 +49,9 @@ object Database {
         email VARCHAR NOT NULL,
         school_id INT NOT NULL REFERENCES schools(id),
         date_joined DATE NOT NULL,
-        date_quit DATE,
-        mentor_id INT REFERENCES mentors(id)
+        date_quit TIMESTAMP,
+        mentor_id INT REFERENCES mentors(id),
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
       )""".update.run >>
       // Seed schools
       sql"INSERT INTO schools (name, email, code) VALUES ('Springfield Elementary', 'info@springfield.edu', 'SPR-001')".update.run >>
@@ -70,6 +75,12 @@ object Database {
         pupil_id INT NOT NULL,
         minute_bucket TIMESTAMP NOT NULL,
         visit_count BIGINT NOT NULL
+      )""".update.run >>
+      sql"""CREATE TABLE IF NOT EXISTS lifecycle_stats (
+        minute_bucket TIMESTAMP NOT NULL,
+        topic VARCHAR NOT NULL,
+        action VARCHAR NOT NULL,
+        event_count BIGINT NOT NULL
       )""".update.run
     ).transact(xa).void
 }

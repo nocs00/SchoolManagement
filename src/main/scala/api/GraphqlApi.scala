@@ -43,7 +43,7 @@ object GraphqlApi {
     fullName: String,
     email: String,
     dateJoined: LocalDate,
-    dateQuit: Option[LocalDate],
+    dateQuit: Option[LocalDateTime],
     school: Task[School],
     mentor: Task[Mentor],
     visits: VisitsArgs => Task[List[VisitView]]
@@ -56,7 +56,7 @@ object GraphqlApi {
   case class PupilsArgs(filter: Option[PupilFilter] = None, pagination: Option[Pagination] = None)
   case class PupilArgs(id: Int)
   case class CreatePupilArgs(name: String, lastName: String, email: String, schoolId: Int, dateJoined: LocalDate, mentorId: Option[Int] = None)
-  case class UpdatePupilArgs(id: Int, name: Option[String] = None, lastName: Option[String] = None, email: Option[String] = None, schoolId: Option[Int] = None, dateQuit: Option[LocalDate] = None, mentorId: Option[Int] = None)
+  case class UpdatePupilArgs(id: Int, name: Option[String] = None, lastName: Option[String] = None, email: Option[String] = None, schoolId: Option[Int] = None, dateQuit: Option[LocalDateTime] = None, mentorId: Option[Int] = None)
   case class DeletePupilArgs(id: Int)
 
   case class SchoolArgs(id: Int)
@@ -151,7 +151,7 @@ object GraphqlApi {
       ),
       Mutations(
         createPupil = args => for {
-          pupil <- pupilRepo.create(args.name, args.lastName, args.email, args.schoolId, args.dateJoined, args.mentorId)
+          pupil <- pupilRepo.create(args.name, args.lastName, args.email, args.schoolId, args.dateJoined, args.mentorId, java.time.LocalDateTime.now())
           view = toView(pupil, schoolRepo, mentorRepo, visitRepo)
           _ <- pupilHub.publish(PupilEvent("CREATED", view))
         } yield view,
@@ -167,8 +167,8 @@ object GraphqlApi {
             pupilHub.publish(PupilEvent("DELETED", toView(p, schoolRepo, mentorRepo, visitRepo)))
           )
         } yield deleted,
-        createSchool = args => schoolRepo.create(args.name, args.email, args.code),
-        createMentor = args => mentorRepo.create(args.name, args.lastName, args.email, args.licenceNr, args.schoolId)
+        createSchool = args => schoolRepo.create(args.name, args.email, args.code, java.time.LocalDateTime.now()),
+        createMentor = args => mentorRepo.create(args.name, args.lastName, args.email, args.licenceNr, args.schoolId, java.time.LocalDateTime.now())
       ),
       Subscriptions(
         pupilEvents = ZStream.fromHub(pupilHub),
@@ -178,6 +178,8 @@ object GraphqlApi {
 
   val visitHubLayer: ZLayer[Any, Nothing, Hub[VisitEvent]] =
     ZLayer(Hub.unbounded[VisitEvent])
+
+  private val h2Url = "jdbc:h2:mem:app;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
 
   val routesLayer: ZLayer[PupilRepo & SchoolRepo & MentorRepo & VisitRepo & StatsRepo & Hub[VisitEvent], CalibanError.ValidationError, Routes[Any, Nothing]] =
     ZLayer {
@@ -222,6 +224,111 @@ object GraphqlApi {
               body = Body.fromString(s"""{$h2Status,$chStatus,"kafka":{"status":"UP"}}"""),
               headers = Headers(Header.ContentType(MediaType.application.json))
             )
+          },
+          Method.GET / "stats" / "counts" -> Handler.fromFunctionZIO[Request] { _ =>
+            (for {
+              schools <- schoolRepo.findAll.map(_.size)
+              mentors <- mentorRepo.findAll.map(_.size)
+              pupils <- pupilRepo.findAll(None, model.Pagination(0, 1)).map(_.total)
+            } yield Response(
+              body = Body.fromString(s"""{"schools":$schools,"mentors":$mentors,"pupils":$pupils}"""),
+              headers = Headers(Header.ContentType(MediaType.application.json))
+            )).orDie
+          },
+          Method.GET / "stats" / "lifecycle" / "details" -> Handler.fromFunctionZIO[Request] { req =>
+            (for {
+              params <- ZIO.succeed(req.url.queryParams)
+              topic = params.queryParam("topic").getOrElse("pupils")
+              action = params.queryParam("action").getOrElse("CREATED")
+              minutes = params.queryParam("minutes").flatMap(_.toIntOption).getOrElse(1)
+              after = params.queryParam("from")
+                .flatMap(s => scala.util.Try(java.time.LocalDateTime.parse(s)).toOption)
+                .getOrElse(java.time.LocalDateTime.now().minusMinutes(minutes))
+              result <- (topic, action) match {
+                case ("schools", "CREATED") => schoolRepo.findCreatedAfter(after, 50).map(_.map(s =>
+                  s"""{"id":${s.id},"name":"${s.name}","email":"${s.email}","code":"${s.code}"}"""
+                ))
+                case ("schools", "CLOSED") => schoolRepo.findClosedAfter(after, 50).map(_.map(s =>
+                  s"""{"id":${s.id},"name":"${s.name}","email":"${s.email}","code":"${s.code}"}"""
+                ))
+                case ("mentors", "CREATED") => mentorRepo.findCreatedAfter(after, 50).map(_.map(m =>
+                  s"""{"id":${m.id},"name":"${m.fullName}","email":"${m.email}","licenceNr":"${m.licenceNr}","schoolId":${m.schoolId}}"""
+                ))
+                case ("mentors", "QUIT") => mentorRepo.findQuitAfter(after, 50).map(_.map(m =>
+                  s"""{"id":${m.id},"name":"${m.fullName}","email":"${m.email}","licenceNr":"${m.licenceNr}","schoolId":${m.schoolId}}"""
+                ))
+                case ("pupils", "CREATED") => pupilRepo.findCreatedAfter(after, 50).map(_.map(p =>
+                  s"""{"id":${p.id},"name":"${p.fullName}","email":"${p.email}","schoolId":${p.schoolId}}"""
+                ))
+                case ("pupils", "QUIT") => pupilRepo.findQuitAfter(after, 50).map(_.map(p =>
+                  s"""{"id":${p.id},"name":"${p.fullName}","email":"${p.email}","dateQuit":"${p.dateQuit.getOrElse("")}"}"""
+                ))
+                case _ => ZIO.succeed(List.empty[String])
+              }
+            } yield Response(
+              body = Body.fromString("[" + result.mkString(",") + "]"),
+              headers = Headers(Header.ContentType(MediaType.application.json))
+            )).orDie
+          },
+          Method.GET / "stats" / "lifecycle" -> Handler.fromFunctionZIO[Request] { req =>
+            (for {
+              params <- ZIO.succeed(req.url.queryParams)
+              minutes = params.queryParam("minutes").flatMap(_.toIntOption).getOrElse(1)
+              after = params.queryParam("from")
+                .flatMap(s => scala.util.Try(java.time.LocalDateTime.parse(s)).toOption)
+                .getOrElse(java.time.LocalDateTime.now().minusMinutes(minutes))
+              sc <- schoolRepo.countCreatedAfter(after)
+              sx <- schoolRepo.countClosedAfter(after)
+              mc <- mentorRepo.countCreatedAfter(after)
+              mx <- mentorRepo.countQuitAfter(after)
+              pc <- pupilRepo.countCreatedAfter(after)
+              px <- pupilRepo.countQuitAfter(after)
+            } yield Response(
+              body = Body.fromString(
+                s"""{"schoolsCreated":$sc,"schoolsClosed":$sx,"mentorsCreated":$mc,"mentorsQuit":$mx,"pupilsCreated":$pc,"pupilsQuit":$px}"""
+              ),
+              headers = Headers(Header.ContentType(MediaType.application.json))
+            )).orDie
+          },
+          Method.GET / "api" / "entity" -> Handler.fromFunctionZIO[Request] { req =>
+            (for {
+              params <- ZIO.succeed(req.url.queryParams)
+              entityType = params.queryParam("type").getOrElse("pupil")
+              id = params.queryParam("id").flatMap(_.toIntOption).getOrElse(0)
+              result <- entityType match {
+                case "school" => schoolRepo.findById(id).map {
+                  case Some(s) => s"""{"type":"school","id":${s.id},"name":"${s.name}","email":"${s.email}","code":"${s.code}"}"""
+                  case None => "{}"
+                }
+                case "mentor" => mentorRepo.findById(id).map {
+                  case Some(m) => s"""{"type":"mentor","id":${m.id},"name":"${m.fullName}","email":"${m.email}","licenceNr":"${m.licenceNr}","schoolId":${m.schoolId}}"""
+                  case None => "{}"
+                }
+                case "pupil" => for {
+                  pupil <- pupilRepo.findById(id)
+                  visits <- visitRepo.findByPupilId(id, 10, 0)
+                  stats <- ZIO.attempt {
+                    val conn = java.sql.DriverManager.getConnection(h2Url)
+                    val stmt = conn.createStatement()
+                    val rs = stmt.executeQuery(s"SELECT minute_bucket, visit_count FROM visit_stats_per_pupil WHERE pupil_id = $id ORDER BY minute_bucket DESC LIMIT 10")
+                    val buf = scala.collection.mutable.ListBuffer.empty[String]
+                    while (rs.next()) { buf += s"""{"minute":"${rs.getTimestamp("minute_bucket")}","count":${rs.getLong("visit_count")}}"""}  
+                    rs.close(); stmt.close(); conn.close()
+                    buf.toList
+                  }
+                } yield pupil match {
+                  case Some(p) =>
+                    val visitsJson = visits.map(v => s"""{"id":${v.id},"date":"${v.date}","enteredAt":${v.enteredAt.map(t => s""""$t""").getOrElse("null")},"leftAt":${v.leftAt.map(t => s""""$t""").getOrElse("null")},"eventTs":"${v.eventTs}"}""").mkString(",")
+                    val statsJson = stats.mkString(",")
+                    s"""{"type":"pupil","id":${p.id},"name":"${p.fullName}","email":"${p.email}","schoolId":${p.schoolId},"dateJoined":"${p.dateJoined}","dateQuit":${p.dateQuit.map(d => s""""$d""").getOrElse("null")},"mentorId":${p.mentorId.getOrElse("null")},"visits":[$visitsJson],"stats":[$statsJson]}"""
+                  case None => "{}"
+                }
+                case _ => ZIO.succeed("{}")
+              }
+            } yield Response(
+              body = Body.fromString(result),
+              headers = Headers(Header.ContentType(MediaType.application.json))
+            )).orDie
           }
         )
     }

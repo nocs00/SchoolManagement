@@ -1,6 +1,6 @@
 package model
 
-import java.time.LocalDate
+import java.time.{LocalDate, LocalDateTime}
 
 case class School(id: Int, name: String, email: String, code: String)
 case class Mentor(id: Int, name: String, lastName: String, fullName: String, email: String, licenceNr: String, schoolId: Int)
@@ -13,7 +13,7 @@ case class Pupil(
   email: String,
   schoolId: Int,
   dateJoined: LocalDate,
-  dateQuit: Option[LocalDate],
+  dateQuit: Option[LocalDateTime],
   mentorId: Option[Int]
 )
 

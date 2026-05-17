@@ -6,6 +6,7 @@ import repo._
 import spark.VisitAggregator
 import zio._
 import zio.http._
+import zio.kafka.consumer.Consumer
 
 object Main extends ZIOAppDefault {
 
@@ -22,21 +23,55 @@ object Main extends ZIOAppDefault {
       val kafkaBootstrap = kafka.getBootstrapServers.replaceAll(".*://", "")
 
       visitRepo <- ZIO.service[VisitRepo]
+      schoolRepo <- ZIO.service[SchoolRepo]
+      mentorRepo <- ZIO.service[MentorRepo]
+      pupilRepo <- ZIO.service[PupilRepo]
       visitHub <- ZIO.service[Hub[GraphqlApi.VisitEvent]]
+      consumer <- ZIO.service[Consumer]
+      stats <- ZIO.service[LifecycleStats]
 
+      // Visit consumer + producer
       _ <- VisitConsumer.consume(visitRepo, visitHub)
-        .tapError(e => ZIO.logError(s"Consumer failed: ${e.getMessage}"))
+        .tapError(e => ZIO.logError(s"Visit consumer failed: ${e.getMessage}"))
         .retry(Schedule.fixed(3.seconds))
         .fork
-      _ <- ZIO.logInfo("Kafka visit consumer started")
-
-      _ <- DummyVisitsProducer.run
-        .tapError(e => ZIO.logError(s"Producer failed: ${e.getMessage}"))
+      _ <- DummyProducers.runVisits
+        .tapError(e => ZIO.logError(s"Visit producer failed: ${e.getMessage}"))
         .retry(Schedule.fixed(3.seconds))
         .fork
-      _ <- ZIO.logInfo("Dummy visits producer started")
+      _ <- ZIO.logInfo("Visit producer/consumer started")
 
-      // Start Spark aggregator
+      // Lifecycle consumers (share the same Consumer instance via provide)
+      _ <- LifecycleConsumer.consumeSchools(schoolRepo, stats).provide(ZLayer.succeed(consumer))
+        .tapError(e => ZIO.logError(s"School consumer failed: ${e.getMessage}"))
+        .retry(Schedule.fixed(3.seconds))
+        .fork
+      _ <- LifecycleConsumer.consumeMentors(mentorRepo, stats).provide(ZLayer.succeed(consumer))
+        .tapError(e => ZIO.logError(s"Mentor consumer failed: ${e.getMessage}"))
+        .retry(Schedule.fixed(3.seconds))
+        .fork
+      _ <- LifecycleConsumer.consumePupils(pupilRepo, stats).provide(ZLayer.succeed(consumer))
+        .tapError(e => ZIO.logError(s"Pupil consumer failed: ${e.getMessage}"))
+        .retry(Schedule.fixed(3.seconds))
+        .fork
+      _ <- ZIO.logInfo("Lifecycle consumers started")
+
+      // Lifecycle producers
+      _ <- DummyProducers.runSchools
+        .tapError(e => ZIO.logError(s"School producer failed: ${e.getMessage}"))
+        .retry(Schedule.fixed(3.seconds))
+        .fork
+      _ <- DummyProducers.runMentors
+        .tapError(e => ZIO.logError(s"Mentor producer failed: ${e.getMessage}"))
+        .retry(Schedule.fixed(3.seconds))
+        .fork
+      _ <- DummyProducers.runPupils
+        .tapError(e => ZIO.logError(s"Pupil producer failed: ${e.getMessage}"))
+        .retry(Schedule.fixed(3.seconds))
+        .fork
+      _ <- ZIO.logInfo("Lifecycle producers started")
+
+      // Spark aggregator
       _ <- VisitAggregator.run(kafkaBootstrap)
         .tapError(e => ZIO.logError(s"Spark aggregator failed: ${e.getMessage}"))
         .retry(Schedule.fixed(5.seconds))
@@ -46,22 +81,19 @@ object Main extends ZIOAppDefault {
       routes <- ZIO.service[Routes[Any, Nothing]]
       _ <- Server.serve(routes).provide(Server.defaultWithPort(8080))
     } yield ()).provide(
-      // PostgreSQL (H2 in-memory)
       Database.transactorLayer,
       PupilRepoLive.layer,
       SchoolRepoLive.layer,
       MentorRepoLive.layer,
       StatsRepoLive.layer,
-      // ClickHouse (Testcontainers)
       ClickHouseDb.containerLayer,
       ClickHouseDb.connectionLayer,
       VisitRepoClickHouse.layer,
-      // Kafka (Testcontainers)
       KafkaServer.containerLayer,
-      DummyVisitsProducer.producerLayer,
-      VisitConsumer.consumerLayer,
-      // GraphQL
+      KafkaProducerLayer.layer,
+      KafkaConsumerLayer.layer,
       GraphqlApi.visitHubLayer,
-      GraphqlApi.routesLayer
+      GraphqlApi.routesLayer,
+      LifecycleStats.layer
     )
 }
