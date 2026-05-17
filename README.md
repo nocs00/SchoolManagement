@@ -282,3 +282,60 @@ This is a **simplified demo** implementation. For production:
 | Token revocation | Not supported | Redis blacklist / short-lived + refresh |
 | Rate limiting | None | Per-user rate limits |
 | HTTPS | Not enforced | Required in production |
+
+## Distributed Deployment
+
+Currently the app runs as a **single JVM monolith**. To deploy as a distributed system:
+
+### What needs to change
+
+| Component | Current (single JVM) | Distributed |
+|-----------|---------------------|-------------|
+| Spark | `local[4]` in-process | Spark cluster (YARN/Kubernetes) with separate driver + executors |
+| H2 (SQL) | In-memory, single JVM | PostgreSQL / CockroachDB (shared, network-accessible) |
+| Kafka consumer | Single consumer instance | Consumer group with N instances (Kafka auto-partitions) |
+| ClickHouse | Single JDBC connection | Connection pool (HikariCP) + ClickHouse cluster (sharded/replicated) |
+| WebSocket events | ZIO Hub (in-memory) | Redis Pub/Sub or dedicated Kafka topic for cross-node fan-out |
+| Persisted query cache | In-memory ConcurrentHashMap | Redis or Hazelcast (shared cache) |
+| GraphQL server | Single instance | Multiple instances behind load balancer (stateless) |
+| Session/Auth | JWT (stateless) | Already distributed ✔ (no changes needed) |
+| Config | File-based | Consul / etcd / environment variables |
+| Health checks | Local only | Kubernetes liveness/readiness probes |
+
+### Deployment architecture
+
+```
+┌─────────────┐
+│ Load Balancer│
+└─────┬───────┘
+      │
+┌─────┼───────────────┐
+│     │                 │
+┌───┴───┐  ┌────────┐  ┌─┴──────┐
+│ API #1 │  │ API #2  │  │ API #N  │  (GraphQL + REST, stateless)
+└────┬───┘  └────┬───┘  └───┬────┘
+     │           │           │
+     └───────────┼───────────┘
+                 │
+    ┌───────────┼─────────────┐
+    │            │              │
+┌───┴────┐ ┌────┴─────┐ ┌─────┴──────┐
+│PostgreSQL│ │ Kafka     │ │ ClickHouse  │
+│ (shared) │ │ (cluster) │ │ (cluster)   │
+└─────────┘ └──────────┘ └────────────┘
+                 │
+          ┌──────┴───────┐
+          │ Spark Cluster │
+          │ (YARN / K8s)  │
+          └──────────────┘
+```
+
+### Key changes required
+
+1. **Replace H2 with PostgreSQL** — change JDBC URL and add connection pooling (HikariCP already in deps)
+2. **Externalize Kafka** — remove Testcontainers, point to Kafka cluster brokers
+3. **Externalize ClickHouse** — remove Testcontainers, point to ClickHouse cluster
+4. **Submit Spark job separately** — extract `VisitAggregator` into a standalone Spark application, submit to cluster via `spark-submit`
+5. **Add Redis** — for WebSocket event fan-out across API instances and persisted query cache
+6. **Containerize** — Docker image for the API server, Helm chart for Kubernetes
+7. **Observability** — add OpenTelemetry tracing, Prometheus metrics, structured logging
