@@ -1,6 +1,6 @@
 import api.GraphqlApi
 import db.Database
-import repo.UserRepoLive
+import repo._
 import zio._
 import zio.http._
 
@@ -11,7 +11,10 @@ object Main extends ZIOAppDefault {
       Server.serve(routes).provide(Server.defaultWithPort(8080))
     ).provide(
       Database.transactorLayer,
-      UserRepoLive.layer,
+      PupilRepoLive.layer,
+      SchoolRepoLive.layer,
+      MentorRepoLive.layer,
+      VisitRepoLive.layer,
       GraphqlApi.routesLayer
     )
 }
