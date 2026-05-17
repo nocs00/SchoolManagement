@@ -26,6 +26,7 @@ object GraphqlApi {
   case class VisitView(
     id: Int,
     date: LocalDate,
+    eventTs: LocalDateTime,
     enteredAt: Task[LocalDateTime],
     leftAt: Task[LocalDateTime]
   )
@@ -96,6 +97,7 @@ object GraphqlApi {
     VisitView(
       id = v.id,
       date = v.date,
+      eventTs = v.eventTs,
       enteredAt = v.enteredAt match {
         case Some(t) => ZIO.succeed(t)
         case None => ZIO.fail(CalibanError.ExecutionError(s"Warning: Visit ${v.id} on ${v.date} for pupil ${v.pupilId} has no entry time (incomplete pair)"))

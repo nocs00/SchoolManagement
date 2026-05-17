@@ -7,5 +7,6 @@ case class Visit(
   pupilId: Int,
   date: LocalDate,
   enteredAt: Option[LocalDateTime],
-  leftAt: Option[LocalDateTime]
+  leftAt: Option[LocalDateTime],
+  eventTs: LocalDateTime
 )

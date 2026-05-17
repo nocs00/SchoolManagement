@@ -1,7 +1,7 @@
 package messaging
 
 import api.GraphqlApi.{VisitEvent, toVisitView}
-import org.testcontainers.kafka.KafkaContainer
+import org.testcontainers.containers.KafkaContainer
 import repo.VisitRepo
 import zio._
 import zio.kafka.consumer._
@@ -18,26 +18,34 @@ object VisitConsumer {
     Consumer
       .plainStream(Subscription.topics(DummyVisitsProducer.topic), Serde.string, Serde.string)
       .mapZIO { record =>
-        val action = parseField(record.value, "action")
-        val pupilId = parseField(record.value, "pupilId").flatMap(_.toIntOption)
-        (pupilId, action) match {
-          case (Some(id), Some("ENTER")) =>
-            visitRepo.enter(id).flatMap(v => visitHub.publish(VisitEvent("ENTERED", toVisitView(v), id)).unit)
-          case (Some(id), Some("LEAVE")) =>
-            visitRepo.leave(id).flatMap(v => visitHub.publish(VisitEvent("LEFT", toVisitView(v), id)).unit)
-          case _ => ZIO.unit
+        ZIO.logInfo(s"[VisitConsumer] Received: ${record.value}") *> {
+          val action = parseField(record.value, "action")
+          val pupilId = parseField(record.value, "pupilId").flatMap(_.toIntOption)
+          val eventTs = parseField(record.value, "eventTs")
+            .flatMap(s => scala.util.Try(java.time.LocalDateTime.parse(s.replace(" ", "T"))).toOption)
+            .getOrElse(java.time.LocalDateTime.now())
+          (pupilId, action) match {
+            case (Some(id), Some("ENTER")) =>
+              visitRepo.enter(id, eventTs).flatMap(v => visitHub.publish(VisitEvent("ENTERED", toVisitView(v), id)).unit)
+            case (Some(id), Some("LEAVE")) =>
+              visitRepo.leave(id, eventTs).flatMap(v => visitHub.publish(VisitEvent("LEFT", toVisitView(v), id)).unit)
+            case _ =>
+              ZIO.logWarning(s"[VisitConsumer] Unrecognized message: ${record.value}")
+          }
         }
       }
       .runDrain
-      .tapError(e => ZIO.logError(s"Consumer error: ${e.getMessage}"))
+      .tapError(e => ZIO.logError(s"[VisitConsumer] Error: ${e.getMessage}"))
 
   val consumerLayer: ZLayer[KafkaContainer, Throwable, Consumer] =
     ZLayer.scoped {
       for {
         kafka <- ZIO.service[KafkaContainer]
+        bootstrap = kafka.getBootstrapServers.replaceAll(".*://", "")
         consumer <- Consumer.make(
-          ConsumerSettings(List(kafka.getBootstrapServers))
+          ConsumerSettings(List(bootstrap))
             .withGroupId("visit-consumer")
+            .withOffsetRetrieval(Consumer.OffsetRetrieval.Auto(Consumer.AutoOffsetStrategy.Earliest))
         )
       } yield consumer
     }

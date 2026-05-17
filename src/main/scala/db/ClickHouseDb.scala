@@ -45,7 +45,8 @@ object ClickHouseDb {
                 |  pupil_id UInt32,
                 |  date Date,
                 |  entered_at Nullable(DateTime),
-                |  left_at Nullable(DateTime)
+                |  left_at Nullable(DateTime),
+                |  event_ts DateTime
                 |) ENGINE = MergeTree()
                 |PARTITION BY toYYYYMM(date)
                 |ORDER BY (pupil_id, date, id)
