@@ -1,0 +1,49 @@
+### Get all users (default pagination)
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "{ users { data { id name lastName fullName email } total hasMore } }"}
+
+### Paginate: first 2 users
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "{ users(pagination: { offset: 0, limit: 2 }) { data { id fullName email } total hasMore } }"}
+
+### Filter by name
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "{ users(filter: { nameContains: \"ali\" }) { data { id fullName email } total } }"}
+
+### Get user by id
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "{ user(id: 3) { id fullName email } }"}
+
+### Create user
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "mutation { createUser(name: \"Frank\", lastName: \"Castle\", email: \"frank@example.com\") { id fullName email } }"}
+
+### Update user
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "mutation { updateUser(id: 1, name: \"Alicia\", email: \"alicia@new.com\") { id fullName email } }"}
+
+### Delete user
+POST http://localhost:8080/graphql
+Content-Type: application/json
+
+{"query": "mutation { deleteUser(id: 5) }"}
+
+### Introspect schema (SDL)
+GET http://localhost:8080/schema
+
+### Subscribe to user events (WebSocket - use GraphiQL for this)
+// In GraphiQL, run:
+// subscription { userEvents { action user { id fullName email } } }
+// Then in another tab, create/update/delete a user to see events

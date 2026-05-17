@@ -1,0 +1,9 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="sbt run" type="SbtRunConfiguration" factoryName="sbt Task">
+    <option name="tasksAndCommands" value="run" />
+    <option name="vmparams" value="-Xmx512M" />
+    <option name="workingDir" value="$PROJECT_DIR$" />
+    <option name="useSbtShell" value="false" />
+    <module name="Something.main" />
+  </configuration>
+</component>

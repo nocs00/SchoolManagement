@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>GraphiQL</title>
+    <style>
+      body { height: 100%; margin: 0; width: 100%; overflow: hidden; }
+      #graphiql { height: 100vh; }
+    </style>
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <script src="https://unpkg.com/graphiql@3.0.10/graphiql.min.js" type="application/javascript"></script>
+    <script src="https://unpkg.com/graphql-ws@5.16.0/umd/graphql-ws.min.js" type="application/javascript"></script>
+    <link rel="stylesheet" href="https://unpkg.com/graphiql@3.0.10/graphiql.min.css" />
+  </head>
+  <body>
+    <div id="graphiql"></div>
+    <script>
+      const fetcher = GraphiQL.createFetcher({
+        url: '/graphql',
+        wsClient: graphqlWs.createClient({ url: 'ws://' + window.location.host + '/ws' })
+      });
+      const root = ReactDOM.createRoot(document.getElementById('graphiql'));
+      root.render(React.createElement(GraphiQL, { fetcher }));
+    </script>
+  </body>
+</html>
