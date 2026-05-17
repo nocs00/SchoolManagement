@@ -247,8 +247,26 @@ object GraphqlApi {
           .interpreter
         graphiqlHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("graphiql.html").mkString).orDie
         dashboardHtml <- ZIO.attemptBlocking(scala.io.Source.fromResource("dashboard.html").mkString).orDie
-      } yield QuickAdapter(interpreter).routes("/graphql", webSocketPath = Some("/ws")) ++
-        Routes(
+      } yield {
+        val authRoutes = Routes(
+          Method.POST / "login" -> Handler.fromFunctionZIO[Request] { req =>
+            (for {
+              body <- req.body.asString
+              username = io.circe.parser.parse(body).flatMap(_.hcursor.get[String]("username")).getOrElse("")
+              password = io.circe.parser.parse(body).flatMap(_.hcursor.get[String]("password")).getOrElse("")
+              token <- auth.AuthService.login(username, password)
+            } yield token match {
+              case Some(t) => Response(
+                body = Body.fromString(s"""{"token":"$t"}"""),
+                headers = Headers(Header.ContentType(MediaType.application.json))
+              )
+              case None => Response(
+                body = Body.fromString("""{"error":"Invalid credentials"}"""),
+                status = Status.Unauthorized,
+                headers = Headers(Header.ContentType(MediaType.application.json))
+              )
+            }).orDie
+          },
           Method.GET / "graphiql" -> Handler.fromResponse(
             Response(body = Body.fromString(graphiqlHtml), headers = Headers(Header.ContentType(MediaType.text.html)))
           ),
@@ -383,5 +401,7 @@ object GraphqlApi {
             )).orDie
           }
         )
+        QuickAdapter(interpreter).routes("/graphql", webSocketPath = Some("/ws")) ++ authRoutes
+      }
     }
 }

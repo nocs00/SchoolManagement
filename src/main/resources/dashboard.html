@@ -71,7 +71,20 @@
   </style>
 </head>
 <body>
-  <h1>&#127979; School Dashboard</h1>
+  <div id="loginPage" style="position:fixed;top:0;left:0;width:100%;height:100%;background:#f5f5f5;z-index:2000;display:flex;align-items:center;justify-content:center">
+    <div style="background:white;padding:40px;border-radius:12px;box-shadow:0 8px 32px rgba(0,0,0,0.15);width:340px;text-align:center">
+      <div style="font-size:48px;margin-bottom:16px">&#127979;</div>
+      <h2 style="margin-bottom:24px;color:#333">School Platform</h2>
+      <input type="text" id="loginUser" placeholder="Username" style="width:100%;padding:12px;margin-bottom:10px;border:1px solid #ddd;border-radius:6px;font-size:14px">
+      <input type="password" id="loginPass" placeholder="Password" style="width:100%;padding:12px;margin-bottom:16px;border:1px solid #ddd;border-radius:6px;font-size:14px" onkeydown="if(event.key==='Enter')doLogin()">
+      <button onclick="doLogin()" style="width:100%;padding:12px;background:#2563eb;color:white;border:none;border-radius:6px;font-size:15px;font-weight:500;cursor:pointer">Sign In</button>
+      <div id="loginError" style="color:#ef4444;font-size:12px;margin-top:10px;display:none"></div>
+      <div style="color:#999;font-size:11px;margin-top:16px">Demo: admin / admin123</div>
+    </div>
+  </div>
+
+  <div id="appContent" style="display:none">
+  <h1 style="display:flex;align-items:center;justify-content:space-between">&#127979; School Dashboard <button onclick="logout()" style="font-size:12px;padding:6px 12px;background:#ef4444;color:white;border:none;border-radius:4px;cursor:pointer">Logout</button></h1>
 
   <div class="tabs">
     <button class="tab active" onclick="switchTab('overview')">Overview</button>
@@ -167,6 +180,7 @@
     </div>
     <div class="sidebar-body" id="sidebarBody"></div>
   </div>
+  </div><!-- end appContent -->
 
   <script src="https://unpkg.com/graphql-ws@5.16.0/umd/graphql-ws.min.js"></script>
   <script>
@@ -212,6 +226,84 @@
       }
     }
 
+    // --- Auth ---
+    let authToken = localStorage.getItem('authToken');
+
+    function authHeaders() {
+      const h = { 'Content-Type': 'application/json' };
+      if (authToken) h['Authorization'] = 'Bearer ' + authToken;
+      return h;
+    }
+
+    function authFetch(url, opts = {}) {
+      opts.headers = { ...authHeaders(), ...(opts.headers || {}) };
+      return fetch(url, opts);
+    }
+
+    function checkAuth() {
+      if (authToken) {
+        document.getElementById('loginPage').style.display = 'none';
+        document.getElementById('appContent').style.display = 'block';
+      } else {
+        document.getElementById('loginPage').style.display = 'flex';
+        document.getElementById('appContent').style.display = 'none';
+      }
+    }
+
+    async function doLogin() {
+      const user = document.getElementById('loginUser').value;
+      const pass = document.getElementById('loginPass').value;
+      try {
+        const res = await fetch('/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ username: user, password: pass })
+        });
+        const data = await res.json();
+        if (data.token) {
+          authToken = data.token;
+          localStorage.setItem('authToken', authToken);
+          document.getElementById('loginError').style.display = 'none';
+          checkAuth();
+          refreshOverview(); refreshHealth(); refreshCounts(); loadExploreData();
+        } else {
+          document.getElementById('loginError').textContent = data.error || 'Login failed';
+          document.getElementById('loginError').style.display = 'block';
+        }
+      } catch(e) {
+        document.getElementById('loginError').textContent = 'Connection error';
+        document.getElementById('loginError').style.display = 'block';
+      }
+    }
+
+    function logout() {
+      authToken = null;
+      localStorage.removeItem('authToken');
+      // Clear all displayed data
+      document.getElementById('schoolCount').textContent = '-';
+      document.getElementById('mentorCount').textContent = '-';
+      document.getElementById('pupilCount').textContent = '-';
+      document.getElementById('visitCount').textContent = '-';
+      document.getElementById('liveCount').textContent = '0';
+      document.getElementById('schoolsTable').innerHTML = '';
+      document.getElementById('mentorsTable').innerHTML = '';
+      document.getElementById('pupilsTable').innerHTML = '';
+      document.getElementById('liveEvents').innerHTML = '';
+      document.getElementById('statsTable').innerHTML = '';
+      document.getElementById('exploreTree').innerHTML = '';
+      document.getElementById('healthCards').innerHTML = '';
+      document.getElementById('newSchools').textContent = '0';
+      document.getElementById('newMentors').textContent = '0';
+      document.getElementById('newPupils').textContent = '0';
+      document.getElementById('removedSchools').textContent = '0';
+      document.getElementById('removedMentors').textContent = '0';
+      document.getElementById('removedPupils').textContent = '0';
+      exploreData = { schools: [], mentors: [], pupils: [] };
+      checkAuth();
+    }
+
+    checkAuth();
+
     // --- Apollo Persisted Queries ---
     const apqCache = new Map(); // query text -> hash
 
@@ -230,7 +322,7 @@
 
       // Try hash-only first
       const hashBody = JSON.stringify({ extensions: { persistedQuery: { version: 1, sha256Hash: hash } } });
-      const res1 = await fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: hashBody });
+      const res1 = await authFetch('/graphql', { method: 'POST', body: hashBody });
       const json1 = await res1.json();
 
       if (!json1.errors || !json1.errors.some(e => e.message === 'PersistedQueryNotFound')) {
@@ -239,7 +331,7 @@
 
       // Not cached yet — send hash + query to register
       const fullBody = JSON.stringify({ query: q, extensions: { persistedQuery: { version: 1, sha256Hash: hash } } });
-      const res2 = await fetch('/graphql', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: fullBody });
+      const res2 = await authFetch('/graphql', { method: 'POST', body: fullBody });
       return (await res2.json()).data;
     }
 
@@ -267,7 +359,7 @@
     // --- Healthcheck ---
     async function refreshHealth() {
       try {
-        const res = await fetch('/health');
+        const res = await authFetch('/health');
         const health = await res.json();
         const cards = Object.entries(health).map(([name, info]) => {
           const status = info.status || 'UNKNOWN';
@@ -297,7 +389,8 @@
 
     // --- Real-time subscription ---
     let liveCount = 0;
-    const wsClient = graphqlWs.createClient({ url: 'ws://' + window.location.host + '/ws' });
+    const wsUrl = 'ws://' + window.location.host + '/ws' + (authToken ? '?token=' + authToken : '');
+    const wsClient = graphqlWs.createClient({ url: wsUrl });
     wsClient.subscribe(
       { query: 'subscription { visitEvents { action pupilId visit { date eventTs } } }' },
       {
@@ -417,7 +510,7 @@
 
     async function showEntityDetail(type, id) {
       try {
-        const res = await fetch(`/api/entity?type=${type}&id=${id}`);
+        const res = await authFetch(`/api/entity?type=${type}&id=${id}`);
         const entity = await res.json();
         if (!entity.type) { return; }
 
@@ -472,7 +565,7 @@
         url = `/stats/lifecycle/details?topic=${topic}&action=${action}&minutes=${lifecycleWindowMinutes}`;
       }
       try {
-        const res = await fetch(url);
+        const res = await authFetch(url);
         const entities = await res.json();
         const titles = { schools_CREATED: 'New Schools', schools_CLOSED: 'Schools Closed', mentors_CREATED: 'New Mentors', mentors_QUIT: 'Mentors Quit', pupils_CREATED: 'New Pupils', pupils_QUIT: 'Pupils Quit' };
         document.getElementById('sidebarTitle').textContent = (titles[topic + '_' + action] || (topic + ' ' + action)) + ` (${entities.length})`;
@@ -522,7 +615,7 @@
         } else {
           url = `/stats/lifecycle?minutes=${lifecycleWindowMinutes}`;
         }
-        const res = await fetch(url);
+        const res = await authFetch(url);
         const stats = await res.json();
         document.getElementById('newSchools').textContent = stats.schoolsCreated;
         document.getElementById('newMentors').textContent = stats.mentorsCreated;

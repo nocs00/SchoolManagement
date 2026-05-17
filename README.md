@@ -223,3 +223,62 @@ GraphiQL doesn't natively support APQ, but you can test via the Network tab:
 2. Copy the query text
 3. Generate SHA-256: `echo -n '<query>' | shasum -a 256`
 4. Use the hash in subsequent requests via curl or the requests.http file
+
+## Authentication & Authorization
+
+The API uses JWT-based authentication with Bearer tokens.
+
+### Login
+
+```bash
+curl -X POST http://localhost:8080/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username": "admin", "password": "admin123"}'
+# Returns: {"token": "eyJ..."}
+```
+
+### Using the token
+
+```bash
+# GraphQL with auth
+curl -X POST http://localhost:8080/graphql \
+  -H 'Content-Type: application/json' \
+  -H 'Authorization: Bearer <token>' \
+  -d '{"query": "{ schools { id name } }"}'
+
+# WebSocket subscriptions: pass token as query param
+ws://localhost:8080/ws?token=<token>
+```
+
+### Users (demo)
+
+| Username | Password | Role | Access |
+|----------|----------|------|--------|
+| admin | admin123 | admin | All queries and mutations |
+| viewer | viewer123 | viewer | Read-only queries |
+
+### Dashboard
+
+The dashboard at `/dashboard` includes a login form. After login, the JWT is stored in localStorage and sent with all API requests.
+
+### Public endpoints (no auth required)
+
+- `POST /login`
+- `GET /health`
+- `GET /dashboard`
+- `GET /graphiql`
+
+### Production considerations
+
+This is a **simplified demo** implementation. For production:
+
+| Aspect | Current (demo) | Production |
+|--------|---------------|------------|
+| User store | Hardcoded map | Database / LDAP / OAuth2 provider |
+| Secret key | Hardcoded string | Environment variable / Vault |
+| Token expiry | 24 hours | Configurable, with refresh tokens |
+| Password storage | Plain text comparison | bcrypt/argon2 hashed |
+| Role model | admin/viewer | RBAC with fine-grained permissions |
+| Token revocation | Not supported | Redis blacklist / short-lived + refresh |
+| Rate limiting | None | Per-user rate limits |
+| HTTPS | Not enforced | Required in production |

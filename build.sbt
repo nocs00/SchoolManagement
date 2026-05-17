@@ -36,6 +36,7 @@ lazy val root = (project in file("."))
       "org.apache.spark" %% "spark-sql" % "3.5.4" exclude("org.slf4j", "slf4j-log4j12"),
       "org.apache.spark" %% "spark-sql-kafka-0-10" % "3.5.4",
       "com.typesafe" % "config" % "1.4.3",
+      "com.github.jwt-scala" %% "jwt-circe" % "10.0.1",
       // Test
       "dev.zio" %% "zio-test" % "2.1.12" % Test,
       "dev.zio" %% "zio-test-sbt" % "2.1.12" % Test

@@ -82,7 +82,21 @@ object Main extends ZIOAppDefault {
       _ <- ZIO.logInfo("Spark visit aggregator started")
 
       routes <- ZIO.service[Routes[Any, Nothing]]
-      _ <- Server.serve(routes).provide(Server.defaultWithPort(appConfig.server.port))
+      unauthorizedResponse = Response(status = Status.Unauthorized, body = Body.fromString("""{"error":"Unauthorized"}"""), headers = Headers(Header.ContentType(MediaType.application.json)))
+      authRoutes = Routes.fromIterable(
+        routes.routes.map { route =>
+          route.transform[Any] { handler =>
+            Handler.fromFunctionZIO[Request] { req =>
+              if (auth.AuthMiddleware.isPublic(req)) handler.runZIO(req)
+              else auth.AuthMiddleware.check(req).orDie.flatMap {
+                case Some(_) => handler.runZIO(req)
+                case None => ZIO.succeed(unauthorizedResponse)
+              }
+            }
+          }
+        }
+      )
+      _ <- Server.serve(authRoutes).provide(Server.defaultWithPort(appConfig.server.port))
     } yield ()).provide(
       Database.transactorLayer,
       PupilRepoLive.layer,
