@@ -360,8 +360,8 @@
         const sid = 'school-' + school.id;
         const forceOpen = q && (matchingMentors.length > 0 || matchingPupils.length > 0);
         const isOpen = forceOpen || treeState.has(sid);
-        const mentorsToShow = q ? matchingMentors : schoolMentors;
-        const pupilsToShow = q ? matchingPupils : schoolPupils;
+        const mentorsToShow = q && !schoolMatches ? matchingMentors : schoolMentors;
+        const pupilsToShow = q && !schoolMatches ? matchingPupils : schoolPupils;
 
         const schoolHasChildren = mentorsToShow.length > 0 || pupilsToShow.length > 0;
         const schoolPrefix = schoolHasChildren ? (isOpen ? '&#9660; ' : '&#9654; ') : '&nbsp;&nbsp; ';
@@ -373,7 +373,10 @@
 
         for (const mentor of mentorsToShow) {
           const mid = 'mentor-' + mentor.id;
-          const mentorPupils = pupilsToShow.filter(p => p.mentor && p.mentor.fullName === mentor.fullName);
+          const mentorMatchesSelf = matches(mentor, q);
+          const mentorPupils = (q && !mentorMatchesSelf && !schoolMatches)
+            ? pupilsToShow.filter(p => p.mentor && p.mentor.fullName === mentor.fullName)
+            : schoolPupils.filter(p => p.mentor && p.mentor.fullName === mentor.fullName);
           const mentorActivePupils = mentorPupils.filter(p => !p.dateQuit);
           const mentorForceOpen = q && mentorPupils.length > 0;
           const mentorOpen = mentorForceOpen || treeState.has(mid);
